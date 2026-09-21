@@ -13,6 +13,8 @@ config.resolver.nodeModulesPaths = [
   path.resolve(projectRoot, 'node_modules'),
   path.resolve(workspaceRoot, 'node_modules'),
 ];
-config.resolver.disableHierarchicalLookup = true;
+// Hierarchical lookup stays ON: npm nests a dependency whenever the hoisted
+// version does not satisfy it (react-native-reanimated needs semver 7 while
+// semver 6 is hoisted), and disabling the lookup hides those nested copies.
 
 module.exports = config;
