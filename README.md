@@ -61,12 +61,18 @@ diagnoses) is fictional Turkish content for the same reason.
 CI (GitHub Actions) runs the format check, lint, typecheck, `shellcheck` and
 the database tests on every push and pull request.
 
+## Local sign-in
+
+The seeded development accounts all use the password `Klinik2026!` — see
+`supabase/seed/README.md` for the full list. Copy the API URL and anon key
+printed by `npm run db:start` into `apps/mobile/.env`.
+
 ## Status
 
 | Phase   | Scope                                                                              | Status |
 | ------- | ---------------------------------------------------------------------------------- | ------ |
 | Phase 0 | Monorepo, Supabase docker setup, Expo skeleton, design tokens, core components, CI | ✅     |
 | Phase 1 | Schema, migrations, RLS, seed data, audit log, pgTAP tests                         | ✅     |
-| Phase 2 | Mobile core — auth, dashboard, calendar, patients, session notes                   | ⬜     |
+| Phase 2 | Mobile core — auth, dashboard, calendar, patients, session notes                   | ✅     |
 | Phase 3 | Team & overtime, work schedules, settings                                          | ⬜     |
 | Phase 4 | SMS reminders, realtime, empty/error states, EAS distribution                      | ⬜     |

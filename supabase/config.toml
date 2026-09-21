@@ -53,7 +53,12 @@ timebox = "12h"
 inactivity_timeout = "2h"
 
 [auth.email]
-enable_signup = false
+enabled = true
+# NOTE: the CLI derives GOTRUE_EXTERNAL_EMAIL_ENABLED from this flag, so setting
+# it to false switches off email logins, not just sign-ups. Open sign-up is
+# already blocked globally by `enable_signup = false` under [auth] above, which
+# is the setting that actually matters.
+enable_signup = true
 double_confirm_changes = true
 enable_confirmations = true
 

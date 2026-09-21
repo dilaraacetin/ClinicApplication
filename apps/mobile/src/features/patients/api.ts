@@ -1,0 +1,211 @@
+/** Patients — list, search, detail and the read-access audit call. */
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '@/lib/query-keys';
+import { supabase } from '@/lib/supabase';
+
+export type PatientListItem = {
+  id: string;
+  fullName: string;
+  diagnosis: string | null;
+  therapistName: string | null;
+  remainingSessions: number;
+  totalSessions: number;
+  balanceDue: number;
+};
+
+export type PatientDetail = PatientListItem & {
+  phone: string | null;
+  birthDate: string | null;
+  therapistId: string | null;
+  usedSessions: number;
+  initialAssessment: Record<string, unknown> | null;
+};
+
+type PatientRow = {
+  id: string;
+  full_name: string;
+  phone: string | null;
+  birth_date: string | null;
+  diagnosis: string | null;
+  primary_therapist_id: string | null;
+  initial_assessment: unknown;
+  therapist: { id: string; full_name: string } | null;
+};
+
+type BalanceRow = {
+  patient_id: string | null;
+  remaining_sessions: number | null;
+  total_sessions: number | null;
+  used_sessions: number | null;
+  balance_due: number | null;
+};
+
+const PATIENT_SELECT = `
+  id, full_name, phone, birth_date, diagnosis, primary_therapist_id, initial_assessment,
+  therapist:profiles ( id, full_name )
+`;
+
+/**
+ * Balances live in a view, which PostgREST cannot embed through a foreign key,
+ * so they are fetched alongside and merged by patient id.
+ */
+async function fetchBalances(patientIds: string[]): Promise<Map<string, BalanceRow>> {
+  if (patientIds.length === 0) return new Map();
+
+  const { data, error } = await supabase
+    .from('patient_balances')
+    .select('patient_id, remaining_sessions, total_sessions, used_sessions, balance_due')
+    .in('patient_id', patientIds);
+
+  if (error) throw error;
+  return new Map((data ?? []).map((row) => [row.patient_id!, row]));
+}
+
+export function usePatients(search: string) {
+  const term = search.trim();
+
+  return useQuery({
+    queryKey: queryKeys.patients(term),
+    queryFn: async (): Promise<PatientListItem[]> => {
+      let query = supabase
+        .from('patients')
+        .select(PATIENT_SELECT)
+        .eq('is_active', true)
+        .order('full_name');
+
+      // Server-side search across name, phone and diagnosis (docs/02-MOBILE.md § 3.6).
+      if (term.length > 0) {
+        const pattern = `%${term}%`;
+        query = query.or(
+          `full_name.ilike.${pattern},phone.ilike.${pattern},diagnosis.ilike.${pattern}`,
+        );
+      }
+
+      const { data, error } = await query;
+      if (error) throw error;
+
+      const rows = data as unknown as PatientRow[];
+      const balances = await fetchBalances(rows.map((row) => row.id));
+
+      return rows.map((row) => {
+        const balance = balances.get(row.id);
+        return {
+          id: row.id,
+          fullName: row.full_name,
+          diagnosis: row.diagnosis,
+          therapistName: row.therapist?.full_name ?? null,
+          remainingSessions: balance?.remaining_sessions ?? 0,
+          totalSessions: balance?.total_sessions ?? 0,
+          balanceDue: balance?.balance_due ?? 0,
+        };
+      });
+    },
+  });
+}
+
+export function usePatient(id: string) {
+  return useQuery({
+    queryKey: queryKeys.patient(id),
+    queryFn: async (): Promise<PatientDetail> => {
+      const { data, error } = await supabase
+        .from('patients')
+        .select(PATIENT_SELECT)
+        .eq('id', id)
+        .single();
+
+      if (error) throw error;
+
+      const row = data as unknown as PatientRow;
+      const balance = (await fetchBalances([row.id])).get(row.id);
+
+      return {
+        id: row.id,
+        fullName: row.full_name,
+        phone: row.phone,
+        birthDate: row.birth_date,
+        diagnosis: row.diagnosis,
+        therapistId: row.therapist?.id ?? row.primary_therapist_id,
+        therapistName: row.therapist?.full_name ?? null,
+        remainingSessions: balance?.remaining_sessions ?? 0,
+        totalSessions: balance?.total_sessions ?? 0,
+        usedSessions: balance?.used_sessions ?? 0,
+        balanceDue: balance?.balance_due ?? 0,
+        initialAssessment: (row.initial_assessment as Record<string, unknown> | null) ?? null,
+      };
+    },
+    enabled: Boolean(id),
+  });
+}
+
+/**
+ * Records that this user opened the patient's record (KVKK read audit —
+ * docs/00-PROJE-GENEL.md § 7.2). Failure must never block the screen, so the
+ * error is swallowed; the write itself is enforced server-side.
+ */
+export function useLogPatientAccess(patientId: string) {
+  return useQuery({
+    queryKey: ['patient-access', patientId],
+    queryFn: async () => {
+      await supabase.rpc('log_patient_access', { p_patient_id: patientId });
+      return true;
+    },
+    enabled: Boolean(patientId),
+    retry: false,
+    // One entry per screen opening, not per re-render.
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+}
+
+export type NewPatient = {
+  clinicId: string;
+  fullName: string;
+  phone: string | null;
+  diagnosis: string | null;
+  primaryTherapistId: string | null;
+};
+
+export function useCreatePatient() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: NewPatient): Promise<string> => {
+      const { data, error } = await supabase
+        .from('patients')
+        .insert({
+          clinic_id: input.clinicId,
+          full_name: input.fullName,
+          phone: input.phone,
+          diagnosis: input.diagnosis,
+          primary_therapist_id: input.primaryTherapistId,
+        })
+        .select('id')
+        .single();
+
+      if (error) throw error;
+      return data.id;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['patients'] });
+    },
+  });
+}
+
+/** The therapists a receptionist or admin can assign work to. */
+export function useTherapists() {
+  return useQuery({
+    queryKey: ['therapists'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, full_name, title, role')
+        .eq('is_active', true)
+        .in('role', ['therapist', 'admin'])
+        .order('full_name');
+
+      if (error) throw error;
+      return data;
+    },
+    staleTime: 10 * 60 * 1000,
+  });
+}

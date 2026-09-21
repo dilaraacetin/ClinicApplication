@@ -9,3 +9,5 @@ export { RoomTag, formatRoomLabel } from './room-tag';
 export { Screen } from './screen';
 export { EmptyState, ErrorState, SkeletonList } from './states';
 export { StatCard } from './stat-card';
+export { TextField } from './text-field';
+export { Icon, type IconName } from './icon';
