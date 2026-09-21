@@ -1,0 +1,38 @@
+node_modules/
+.DS_Store
+*.log
+
+# Expo
+apps/mobile/.expo/
+apps/mobile/dist/
+apps/mobile/web-build/
+apps/mobile/expo-env.d.ts
+apps/mobile/ios/
+apps/mobile/android/
+.metro-health-check*
+
+# TypeScript
+*.tsbuildinfo
+
+# Secrets — never committed
+.env
+.env.*
+!.env.example
+# The .gitignore inside supabase/docker/ already excludes the data directories
+# (volumes/db/data, volumes/storage); configuration files are committed.
+supabase/backup/dumps/
+
+# Supabase CLI working directories
+supabase/.branches/
+supabase/.temp/
+
+# Native signing files
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+
+# Specification documents stay local and are not published
+docs/

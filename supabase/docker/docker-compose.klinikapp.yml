@@ -1,0 +1,38 @@
+# KlinikApp security layer — applied on top of the upstream docker-compose.yml.
+#
+# This file is OURS; upstream updates (docker/update.sh) will not overwrite it.
+# The values here enforce the KVKK technical measures from
+# docs/00-PROJE-GENEL.md § 7.4 in production. The local CLI stack reads the same
+# policies from ../config.toml; the two environments must stay in sync.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.klinikapp.yml up -d
+#
+# Values can be overridden through .env; the defaults below apply otherwise.
+
+services:
+  auth:
+    environment:
+      # --- Sign-up disabled ---
+      # The upstream .env.example ships with DISABLE_SIGNUP=false. Only an admin
+      # creates accounts (docs/00-PROJE-GENEL.md § 3), so this is pinned here to
+      # stop a careless .env from turning the clinic API into an open registration
+      # endpoint — deliberately not overridable from .env.
+      GOTRUE_DISABLE_SIGNUP: "true"
+
+      # --- Session lifetime limits ---
+      # jwt_expiry alone is not enough, because refresh token rotation can extend
+      # a session indefinitely. Even if a clinic device falls into the wrong
+      # hands, the session dies within a shift.
+      GOTRUE_SESSIONS_TIMEBOX: ${GOTRUE_SESSIONS_TIMEBOX:-12h}
+      GOTRUE_SESSIONS_INACTIVITY_TIMEOUT: ${GOTRUE_SESSIONS_INACTIVITY_TIMEOUT:-2h}
+
+      # Stops a stolen refresh token from being reused indefinitely.
+      GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED: ${GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED:-true}
+      GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL: ${GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL:-10}
+
+      # --- Strong password policy ---
+      # Mirrors minimum_password_length = 10 and
+      # password_requirements = "lower_upper_letters_digits" from config.toml.
+      GOTRUE_PASSWORD_MIN_LENGTH: ${GOTRUE_PASSWORD_MIN_LENGTH:-10}
+      GOTRUE_PASSWORD_REQUIRED_CHARACTERS: "abcdefghijklmnopqrstuvwxyz:ABCDEFGHIJKLMNOPQRSTUVWXYZ:0123456789"

@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mobile:
+    name: Mobile — lint, typecheck, format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Format check
+        run: npm run format
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+  shell:
+    name: Shell script check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The backup script handles patient data; silent failures are not acceptable.
+      - name: shellcheck
+        run: shellcheck supabase/backup/backup.sh
+
+  database:
+    name: Database — migrations, seed, RLS tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      # Migrations and seed are applied from scratch, then the RLS and business
+      # rule tests run. Access control is a non-negotiable requirement, so this
+      # job runs on every pull request.
+      - name: Start the local stack
+        run: supabase start
+
+      - name: pgTAP tests
+        run: supabase test db
+
+      - name: Are the generated types in sync with the schema?
+        run: |
+          supabase gen types typescript --local > /tmp/database.types.ts
+          diff -u apps/mobile/src/lib/database.types.ts /tmp/database.types.ts \
+            || { echo "::error::database.types.ts is out of sync with the schema. Run 'supabase gen types typescript --local > apps/mobile/src/lib/database.types.ts'."; exit 1; }

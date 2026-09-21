@@ -1,0 +1,9 @@
+node_modules
+apps/mobile/.expo
+apps/mobile/dist
+apps/mobile/ios
+apps/mobile/android
+docs
+package-lock.json
+supabase/docker
+apps/mobile/src/lib/database.types.ts
