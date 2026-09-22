@@ -17,7 +17,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(25);
+select plan(30);
 
 -- ---------------------------------------------------------------------------
 -- 1) Is RLS enabled on every table?
@@ -190,7 +190,54 @@ select is(
   (select status from public.overtime_records
    where therapist_id = 'b0000000-0000-0000-0000-000000000002' limit 1),
   'pending',
-  'Terapist kendi ekstra mesaisini ONAYLAYAMAZ'
+  'Therapist CANNOT approve their own overtime'
+);
+
+-- A therapist must not be able to hand themselves access to an arbitrary
+-- patient. can_access_patient() keys off "has a non-cancelled appointment with
+-- them", so booking one, or re-pointing an existing one, would otherwise be a
+-- self-service escalation.
+select throws_ok(
+  $$ insert into public.appointments
+       (clinic_id, patient_id, therapist_id, room_id, starts_at, ends_at)
+     values ('c1111111-1111-1111-1111-111111111111',
+             '11110000-0000-0000-0000-000000000011',
+             'b0000000-0000-0000-0000-000000000002',
+             'e0000000-0000-0000-0000-000000000011',
+             (current_date + 40) + time '09:00',
+             (current_date + 40) + time '10:00') $$,
+  '42501',
+  null,
+  'Therapist CANNOT book an appointment for an unrelated patient'
+);
+
+select throws_ok(
+  $$ update public.appointments
+     set patient_id = '11110000-0000-0000-0000-000000000011'
+     where id = '33330000-0000-0000-0000-000000000001' $$,
+  '42501',
+  null,
+  'Therapist CANNOT re-point their own appointment at an unrelated patient'
+);
+
+-- The patients_update policy only guards clinic_id, so the column restriction
+-- lives in a trigger. primary_therapist_id would turn substitute access into
+-- permanent ownership; is_active would hide the patient from the whole clinic.
+select throws_ok(
+  $$ update public.patients set is_active = false
+     where id = '11110000-0000-0000-0000-000000000001' $$,
+  'P0001',
+  'A therapist may only update a patient''s clinical fields (diagnosis, initial_assessment, notes).',
+  'Therapist CANNOT change a patient''s non-clinical columns'
+);
+
+-- log_patient_access is security definer, so it has to check access itself;
+-- otherwise the audit log can be seeded with reads that never happened.
+select throws_ok(
+  $$ select public.log_patient_access('11110000-0000-0000-0000-000000000011') $$,
+  'P0001',
+  'Patient not found.',
+  'log_patient_access refuses a patient the caller cannot read'
 );
 
 -- ---------------------------------------------------------------------------
@@ -214,7 +261,20 @@ select throws_ok(
      where id = '33330000-0000-0000-0000-000000000011' $$,
   '23P01',
   null,
-  'A second appointment in the same room at the same time is rejected (exclusion constraint)'
+  'A second appointment in a full room at the same time is rejected'
+);
+
+-- An appointment decides who may read a patient record, so writing one is an
+-- access-control event and has to reach the audit trail.
+update public.appointments
+set status = 'no_show'
+where id = '33330000-0000-0000-0000-000000000012';
+
+select isnt_empty(
+  $$ select 1 from public.audit_logs
+     where entity = 'appointments'
+       and entity_id = '33330000-0000-0000-0000-000000000012' $$,
+  'A change to an appointment is written to the audit log'
 );
 
 select * from finish();

@@ -11,7 +11,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(14);
+select plan(18);
 
 -- ---------------------------------------------------------------------------
 -- 1) Finalising a session note decrements the package and completes the appointment
@@ -202,6 +202,90 @@ select is(
   (select reason from series_result where not created),
   'Bu saatte salon veya terapist dolu.',
   'The skipped slot is reported back with an understandable reason'
+);
+
+-- ---------------------------------------------------------------------------
+-- 6) Room capacity is honoured
+--
+-- K1·S1 holds one session by default, so the 09:00 slot is full. Raising the
+-- capacity to 2 must open a second seat — and only a second one.
+--
+-- The times below are anchored to the clinic's timezone, exactly as the seed
+-- writes them. A bare `current_date + time '09:00'` is read in the session's
+-- timezone (UTC in the test container), which lands three hours away from the
+-- seeded 09:00 appointment and silently overlaps nothing.
+-- ---------------------------------------------------------------------------
+reset role;
+
+update public.rooms
+set capacity = 2
+where id = 'e0000000-0000-0000-0000-000000000011';
+
+select lives_ok(
+  $$ insert into public.appointments
+       (clinic_id, patient_id, therapist_id, room_id, starts_at, ends_at)
+     values ('c1111111-1111-1111-1111-111111111111',
+             '11110000-0000-0000-0000-000000000011',
+             'b0000000-0000-0000-0000-000000000003',
+             'e0000000-0000-0000-0000-000000000011',
+             (current_date + time '09:00') at time zone 'Europe/Istanbul',
+             (current_date + time '10:00') at time zone 'Europe/Istanbul') $$,
+  'A room with capacity 2 accepts a second concurrent session'
+);
+
+select throws_ok(
+  $$ insert into public.appointments
+       (clinic_id, patient_id, therapist_id, room_id, starts_at, ends_at)
+     values ('c1111111-1111-1111-1111-111111111111',
+             '11110000-0000-0000-0000-000000000012',
+             'b0000000-0000-0000-0000-000000000005',
+             'e0000000-0000-0000-0000-000000000011',
+             (current_date + time '09:00') at time zone 'Europe/Istanbul',
+             (current_date + time '10:00') at time zone 'Europe/Istanbul') $$,
+  '23P01',
+  null,
+  'A third concurrent session is rejected once capacity is reached'
+);
+
+-- ---------------------------------------------------------------------------
+-- 7) Overtime survives a session that runs past midnight
+--
+-- Comparing clock times made an end of 00:30 look like it came BEFORE an 18:00
+-- schedule end, so the record was silently dropped. The shift is anchored on
+-- the session start instead.
+-- ---------------------------------------------------------------------------
+delete from public.work_schedules
+where therapist_id = 'b0000000-0000-0000-0000-000000000003'
+  and weekday = extract(dow from current_date)::int;
+
+insert into public.work_schedules (clinic_id, therapist_id, weekday, starts_at, ends_at)
+values ('c1111111-1111-1111-1111-111111111111',
+        'b0000000-0000-0000-0000-000000000003',
+        extract(dow from current_date)::int, time '09:00', time '18:00');
+
+insert into public.appointments
+  (id, clinic_id, patient_id, therapist_id, room_id, starts_at, ends_at, status)
+values ('44440000-0000-0000-0000-000000000099',
+        'c1111111-1111-1111-1111-111111111111',
+        '11110000-0000-0000-0000-000000000011',
+        'b0000000-0000-0000-0000-000000000003',
+        'e0000000-0000-0000-0000-000000000012',
+        (current_date + time '23:30') at time zone 'Europe/Istanbul',
+        (current_date + 1 + time '00:30') at time zone 'Europe/Istanbul',
+        'completed');
+
+select is(
+  (select minutes from public.overtime_records
+   where source_appointment_id = '44440000-0000-0000-0000-000000000099'),
+  390,
+  'A session ending after midnight still generates overtime (18:00 -> 00:30)'
+);
+
+select is(
+  (select work_date from public.overtime_records
+   where source_appointment_id = '44440000-0000-0000-0000-000000000099'),
+  current_date,
+  'Overtime past midnight is attributed to the shift it started in'
 );
 
 select * from finish();

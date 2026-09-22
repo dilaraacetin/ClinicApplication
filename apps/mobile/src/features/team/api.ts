@@ -1,0 +1,188 @@
+/**
+ * Team and overtime — admin only.
+ *
+ * The module is visible to admins alone, but that is a UI decision; the data is
+ * closed off by RLS, which gives therapists their own rows and receptionists
+ * none at all (docs/01-BACKEND.md § 3).
+ */
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toDateKey, weekStart } from '@/lib/dates';
+import { supabase } from '@/lib/supabase';
+
+export type TeamMember = {
+  therapistId: string;
+  fullName: string;
+  title: string | null;
+  employmentType: 'full_time' | 'part_time';
+  todaySessions: number;
+  todayCancelled: number;
+  /** Set while the therapist is mid-session. */
+  currentPatientName: string | null;
+  currentRoomLabel: string | null;
+  nextStartsAt: string | null;
+  nextRoomLabel: string | null;
+  plannedMinutes: number;
+  workedMinutes: number;
+  pendingOvertimeMinutes: number;
+};
+
+export function useTeamOverview(date: Date) {
+  const week = toDateKey(weekStart(date));
+
+  return useQuery({
+    queryKey: ['team-overview', week],
+    queryFn: async (): Promise<TeamMember[]> => {
+      const { data, error } = await supabase.rpc('get_team_overview', {
+        p_week_start: week,
+      });
+      if (error) throw error;
+
+      return (data ?? []).map((row) => ({
+        therapistId: row.therapist_id,
+        fullName: row.full_name,
+        title: row.title,
+        employmentType: row.employment_type as TeamMember['employmentType'],
+        todaySessions: row.today_sessions,
+        todayCancelled: row.today_cancelled,
+        currentPatientName: row.current_patient_name,
+        currentRoomLabel: row.current_room_label,
+        nextStartsAt: row.next_starts_at,
+        nextRoomLabel: row.next_room_label,
+        plannedMinutes: row.planned_minutes,
+        workedMinutes: row.worked_minutes,
+        pendingOvertimeMinutes: row.pending_overtime_minutes,
+      }));
+    },
+  });
+}
+
+export type TherapistDay = {
+  day: string;
+  plannedMinutes: number;
+  workedMinutes: number;
+  overtimeMinutes: number;
+  sessionCount: number;
+};
+
+export function useTherapistWeek(therapistId: string, date: Date) {
+  const week = toDateKey(weekStart(date));
+
+  return useQuery({
+    queryKey: ['therapist-week', therapistId, week],
+    queryFn: async (): Promise<TherapistDay[]> => {
+      const { data, error } = await supabase.rpc('get_therapist_week', {
+        p_therapist_id: therapistId,
+        p_week_start: week,
+      });
+      if (error) throw error;
+
+      return (data ?? []).map((row) => ({
+        day: row.day,
+        plannedMinutes: row.planned_minutes,
+        workedMinutes: row.worked_minutes,
+        overtimeMinutes: row.overtime_minutes,
+        sessionCount: row.session_count,
+      }));
+    },
+    enabled: Boolean(therapistId),
+  });
+}
+
+export type OvertimeRecord = {
+  id: string;
+  workDate: string;
+  minutes: number;
+  description: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  approvedByName: string | null;
+  approvedAt: string | null;
+  /** Start and end of the session that produced the record, when there is one. */
+  sessionStartsAt: string | null;
+  sessionEndsAt: string | null;
+};
+
+type OvertimeRow = {
+  id: string;
+  work_date: string;
+  minutes: number;
+  description: string | null;
+  status: string;
+  approved_at: string | null;
+  approver: { full_name: string } | null;
+  source: { starts_at: string; ends_at: string } | null;
+};
+
+export function useTherapistOvertime(therapistId: string) {
+  return useQuery({
+    queryKey: ['overtime', therapistId],
+    queryFn: async (): Promise<OvertimeRecord[]> => {
+      // overtime_records points at profiles twice (therapist_id and
+      // approved_by), so the approver relationship has to be named.
+      const { data, error } = await supabase
+        .from('overtime_records')
+        .select(
+          `
+          id, work_date, minutes, description, status, approved_at,
+          approver:profiles!overtime_records_approved_by_fkey ( full_name ),
+          source:appointments ( starts_at, ends_at )
+        `,
+        )
+        .eq('therapist_id', therapistId)
+        .order('work_date', { ascending: false });
+
+      if (error) throw error;
+
+      return (data as unknown as OvertimeRow[]).map((row) => ({
+        id: row.id,
+        workDate: row.work_date,
+        minutes: row.minutes,
+        description: row.description,
+        status: row.status as OvertimeRecord['status'],
+        approvedByName: row.approver?.full_name ?? null,
+        approvedAt: row.approved_at,
+        sessionStartsAt: row.source?.starts_at ?? null,
+        sessionEndsAt: row.source?.ends_at ?? null,
+      }));
+    },
+    enabled: Boolean(therapistId),
+  });
+}
+
+/** Approval and rejection both go through the RPC; the database stamps who and when. */
+export function useApproveOvertime(therapistId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ id, approved }: { id: string; approved: boolean }) => {
+      const { error } = await supabase.rpc('approve_overtime', {
+        p_overtime_id: id,
+        p_approved: approved,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['overtime', therapistId] });
+      void queryClient.invalidateQueries({ queryKey: ['team-overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['therapist-week', therapistId] });
+    },
+  });
+}
+
+/** The patients a therapist is currently responsible for — their detail screen's last card. */
+export function useTherapistPatients(therapistId: string) {
+  return useQuery({
+    queryKey: ['therapist-patients', therapistId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('patients')
+        .select('id, full_name, diagnosis')
+        .eq('primary_therapist_id', therapistId)
+        .eq('is_active', true)
+        .order('full_name');
+
+      if (error) throw error;
+      return data;
+    },
+    enabled: Boolean(therapistId),
+  });
+}
