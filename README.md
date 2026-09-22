@@ -67,6 +67,23 @@ The seeded development accounts all use the password `Klinik2026!` — see
 `supabase/seed/README.md` for the full list. Copy the API URL and anon key
 printed by `npm run db:start` into `apps/mobile/.env`.
 
+## Builds and distribution
+
+```bash
+npm install -g eas-cli && eas login
+
+eas build --profile preview    --platform all   # internal testers
+eas build --profile production --platform all   # store builds
+eas submit --profile production --platform ios     # TestFlight
+eas submit --profile production --platform android # Play internal testing
+```
+
+`apps/mobile/eas.json` holds the profiles. The Supabase URL and anon key are
+build-time values per profile; fill them in, or move them to EAS Secrets if you
+would rather they were not in the repo. `appVersionSource: remote` means EAS
+owns the build numbers, so `autoIncrement` on the production profile is enough
+— no version bumps by hand.
+
 ## Status
 
 | Phase   | Scope                                                                              | Status |
@@ -75,4 +92,4 @@ printed by `npm run db:start` into `apps/mobile/.env`.
 | Phase 1 | Schema, migrations, RLS, seed data, audit log, pgTAP tests                         | ✅     |
 | Phase 2 | Mobile core — auth, dashboard, calendar, patients, session notes                   | ✅     |
 | Phase 3 | Team & overtime, work schedules, settings                                          | ✅     |
-| Phase 4 | SMS reminders, realtime, empty/error states, EAS distribution                      | ⬜     |
+| Phase 4 | SMS reminders, realtime, empty/error states, EAS distribution                      | ✅     |

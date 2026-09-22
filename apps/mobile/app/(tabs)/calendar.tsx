@@ -6,6 +6,7 @@ import { tr } from 'date-fns/locale';
 import { Badge, ErrorState, Screen, SkeletonList } from '@/components';
 import { AppointmentSheet } from '@/features/appointments/appointment-sheet';
 import { useDayAppointments, type Appointment } from '@/features/appointments/api';
+import { useAppointmentsRealtime } from '@/features/appointments/use-realtime';
 import { groupByFloor, useRooms, type Room } from '@/features/clinic/api';
 import { isSameDay, minutesSinceMidnight, toDateKey, weekDays } from '@/lib/dates';
 import { formatTime } from '@/lib/format';
@@ -35,6 +36,8 @@ export default function CalendarScreen() {
 
   const rooms = useRooms();
   const appointments = useDayAppointments(selected);
+  // Two people book into the same clinic at once; the grid has to keep up.
+  useAppointmentsRealtime();
 
   const floors = useMemo(() => groupByFloor(rooms.data ?? []), [rooms.data]);
   const visibleRooms = useMemo(

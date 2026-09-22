@@ -25,3 +25,22 @@ export const roomTypeLabels: Record<string, string> = {
   reformer: 'Reformer',
   fizyoterapi: 'Fizyoterapi',
 };
+
+/**
+ * The initial assessment is stored as free-form jsonb, but the clinic fills in
+ * a fixed set of fields. The order here drives both the read view and the edit
+ * form, so a record written by an older build still renders (unknown keys fall
+ * back to the raw key).
+ */
+export const assessmentFields = [
+  { key: 'sikayet_suresi', label: 'Şikâyet süresi', placeholder: 'ör. 6 ay' },
+  { key: 'agri_duzeyi', label: 'Ağrı düzeyi (0–10)', placeholder: '0–10 arası' },
+  { key: 'agri_bolgesi', label: 'Ağrı bölgesi', placeholder: 'ör. Bel, sol bacağa yayılan' },
+  { key: 'gecmis_tedavi', label: 'Geçmiş tedavi', placeholder: 'Önceki tedaviler' },
+  { key: 'meslek', label: 'Meslek', placeholder: 'Günlük yaşam ve çalışma düzeni' },
+  { key: 'hedef', label: 'Hedef', placeholder: 'Hastanın tedaviden beklentisi' },
+] as const;
+
+export const assessmentLabels: Record<string, string> = Object.fromEntries(
+  assessmentFields.map((field) => [field.key, field.label]),
+);

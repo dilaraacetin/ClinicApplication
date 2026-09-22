@@ -7,6 +7,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toDateKey, weekStart } from '@/lib/dates';
+import { queryKeys } from '@/lib/query-keys';
 import { supabase } from '@/lib/supabase';
 
 export type TeamMember = {
@@ -63,6 +64,25 @@ export type TherapistDay = {
   overtimeMinutes: number;
   sessionCount: number;
 };
+
+/**
+ * Count of overtime records awaiting approval, for the badge on the panel's
+ * "Ekip & mesai" tile (docs/02-MOBILE.md § 3.2). RLS already hides these from
+ * non-admins, and the tile itself is admin-only.
+ */
+export function usePendingOvertimeCount() {
+  return useQuery({
+    queryKey: queryKeys.pendingOvertime(),
+    queryFn: async (): Promise<number> => {
+      const { count, error } = await supabase
+        .from('overtime_records')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', 'pending');
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+}
 
 export function useTherapistWeek(therapistId: string, date: Date) {
   const week = toDateKey(weekStart(date));

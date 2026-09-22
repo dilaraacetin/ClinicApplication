@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { Badge, Card, EmptyState, ErrorState, Screen, SkeletonList, StatCard } from '@/components';
 import { ScreenHeader } from '@/components/screen-header';
 import { useDayAppointments, type Appointment } from '@/features/appointments/api';
+import { useAppointmentsRealtime } from '@/features/appointments/use-realtime';
 import { useDaySummary } from '@/features/dashboard/api';
 import { durationInMinutes } from '@/lib/dates';
 import { formatCurrency, formatDate, formatTime } from '@/lib/format';
@@ -15,6 +16,7 @@ export default function DaySummaryScreen() {
 
   const summary = useDaySummary(today);
   const appointments = useDayAppointments(today);
+  useAppointmentsRealtime();
 
   return (
     <Screen>

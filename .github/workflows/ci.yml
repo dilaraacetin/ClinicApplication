@@ -41,7 +41,7 @@ jobs:
 
       # The backup script handles patient data; silent failures are not acceptable.
       - name: shellcheck
-        run: shellcheck supabase/backup/backup.sh
+        run: shellcheck supabase/backup/backup.sh supabase/cron/send-reminders.sh
 
   database:
     name: Database — migrations, seed, RLS tests

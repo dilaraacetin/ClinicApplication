@@ -16,9 +16,11 @@ import { usePatientPackages, type PatientPackage } from '@/features/billing/api'
 import { PaymentSheet } from '@/features/billing/payment-sheet';
 import { usePatientNotes, type SessionNote } from '@/features/notes/api';
 import { usePatient, useLogPatientAccess } from '@/features/patients/api';
+import { AssessmentSheet } from '@/features/patients/assessment-sheet';
+import { AmendmentSheet } from '@/features/notes/amendment-sheet';
 import { usePatientAppointments } from '@/features/appointments/api';
 import { formatCurrency, formatDate, formatDebt, formatTime } from '@/lib/format';
-import { paymentMethodLabels } from '@/lib/labels';
+import { assessmentLabels, paymentMethodLabels } from '@/lib/labels';
 import { colors, radius, spacing, tabBarHeight, typography } from '@/lib/theme';
 
 type Tab = 'notes' | 'packages' | 'assessment';
@@ -88,8 +90,10 @@ export default function PatientDetailScreen() {
         <View style={styles.miniCards}>
           <View style={styles.miniCard}>
             <Text style={styles.miniLabel}>Kalan seans</Text>
+            {/* The label promises what is LEFT, so the figure has to be the
+                remaining count; the bar shows how much of the package is used. */}
             <Text style={styles.miniValue}>
-              {data.usedSessions}/{data.totalSessions}
+              {data.remainingSessions}/{data.totalSessions}
             </Text>
             <View style={styles.progressTrack}>
               <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
@@ -130,7 +134,9 @@ export default function PatientDetailScreen() {
 
       {tab === 'notes' ? <NotesTab patientId={patientId} /> : null}
       {tab === 'packages' ? <PackagesTab patientId={patientId} /> : null}
-      {tab === 'assessment' ? <AssessmentTab assessment={data.initialAssessment} /> : null}
+      {tab === 'assessment' ? (
+        <AssessmentTab patientId={patientId} assessment={data.initialAssessment} />
+      ) : null}
     </Screen>
   );
 }
@@ -146,6 +152,8 @@ function NotesTab({ patientId }: Readonly<{ patientId: string }>) {
       appointment.status !== 'cancelled' &&
       !notes.data?.some((note) => note.appointmentId === appointment.id && note.status === 'final'),
   );
+
+  const [amending, setAmending] = useState<SessionNote | null>(null);
 
   if (notes.isPending) return <SkeletonList rows={3} rowHeight={120} />;
   if (notes.isError) return <ErrorState onRetry={() => void notes.refetch()} />;
@@ -167,14 +175,25 @@ function NotesTab({ patientId }: Readonly<{ patientId: string }>) {
         />
       ) : (
         notes.data.map((note, index) => (
-          <NoteCard key={note.id} note={note} sessionNumber={notes.data.length - index} />
+          <NoteCard
+            key={note.id}
+            note={note}
+            sessionNumber={notes.data.length - index}
+            onAmend={() => setAmending(note)}
+          />
         ))
       )}
+
+      <AmendmentSheet patientId={patientId} target={amending} onClose={() => setAmending(null)} />
     </View>
   );
 }
 
-function NoteCard({ note, sessionNumber }: Readonly<{ note: SessionNote; sessionNumber: number }>) {
+function NoteCard({
+  note,
+  sessionNumber,
+  onAmend,
+}: Readonly<{ note: SessionNote; sessionNumber: number; onAmend: () => void }>) {
   const [expanded, setExpanded] = useState(false);
   const stamp = note.finalizedAt ?? note.createdAt;
 
@@ -219,6 +238,17 @@ function NoteCard({ note, sessionNumber }: Readonly<{ note: SessionNote; session
         </Text>
         {note.isSubstitute ? <Text style={styles.substitute}>yerine bakan terapist</Text> : null}
       </View>
+
+      {/* A saved note cannot be edited, so this is the only route to correcting
+          it (docs/02-MOBILE.md § 3.8). */}
+      {note.status === 'final' ? (
+        <Button
+          label="Düzeltme ekle"
+          variant="secondary"
+          onPress={onAmend}
+          style={styles.amendButton}
+        />
+      ) : null}
     </Card>
   );
 }
@@ -314,42 +344,49 @@ function PackageCard({ item, onPay }: Readonly<{ item: PatientPackage; onPay?: (
   );
 }
 
-function AssessmentTab({ assessment }: Readonly<{ assessment: Record<string, unknown> | null }>) {
-  if (!assessment || Object.keys(assessment).length === 0) {
-    return (
-      <View style={styles.tabBody}>
-        <EmptyState
-          title="İlk değerlendirme yok"
-          description="Hastanın ilk değerlendirme formu henüz doldurulmamış."
-        />
-      </View>
-    );
-  }
+function AssessmentTab({
+  patientId,
+  assessment,
+}: Readonly<{ patientId: string; assessment: Record<string, unknown> | null }>) {
+  const [editing, setEditing] = useState(false);
+  const isEmpty = !assessment || Object.keys(assessment).length === 0;
 
   return (
     <View style={styles.tabBody}>
-      <Card>
-        {Object.entries(assessment).map(([key, value]) => (
-          <View key={key} style={styles.assessmentRow}>
-            <Text style={styles.assessmentKey}>{assessmentLabels[key] ?? key}</Text>
-            <Text style={styles.assessmentValue}>{String(value)}</Text>
-          </View>
-        ))}
-      </Card>
+      {isEmpty ? (
+        <EmptyState
+          title="İlk değerlendirme yok"
+          description="Hastanın ilk değerlendirme formu henüz doldurulmamış."
+          actionLabel="Formu doldur"
+          onAction={() => setEditing(true)}
+        />
+      ) : (
+        <>
+          <Card>
+            {Object.entries(assessment).map(([key, value]) => (
+              <View key={key} style={styles.assessmentRow}>
+                <Text style={styles.assessmentKey}>{assessmentLabels[key] ?? key}</Text>
+                <Text style={styles.assessmentValue}>{String(value)}</Text>
+              </View>
+            ))}
+          </Card>
+          <Button label="Düzenle" variant="secondary" onPress={() => setEditing(true)} />
+        </>
+      )}
+
+      {/* Keyed so the form reloads the stored values every time it opens. */}
+      <AssessmentSheet
+        key={editing ? 'open' : 'closed'}
+        patientId={patientId}
+        open={editing}
+        assessment={assessment}
+        onClose={() => setEditing(false)}
+      />
     </View>
   );
 }
 
 /** Keys come from a free-form jsonb column; unknown ones fall back to the raw key. */
-const assessmentLabels: Record<string, string> = {
-  sikayet_suresi: 'Şikâyet süresi',
-  agri_duzeyi: 'Ağrı düzeyi (0–10)',
-  agri_bolgesi: 'Ağrı bölgesi',
-  gecmis_tedavi: 'Geçmiş tedavi',
-  meslek: 'Meslek',
-  hedef: 'Hedef',
-};
-
 const styles = StyleSheet.create({
   summaryHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   summaryText: { flex: 1, gap: 2 },
@@ -423,6 +460,7 @@ const styles = StyleSheet.create({
   },
   signature: { ...typography.label, color: colors.textMuted, fontWeight: '400' },
   substitute: { ...typography.label, color: colors.textMuted, fontWeight: '400' },
+  amendButton: { marginTop: spacing.md },
   amendments: {
     marginTop: spacing.md,
     paddingTop: spacing.md,

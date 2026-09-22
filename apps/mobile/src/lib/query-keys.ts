@@ -21,4 +21,6 @@ export const queryKeys = {
   notes: (patientId: string) => ['notes', patientId] as const,
 
   daySummary: (date: string) => ['day-summary', date] as const,
+
+  pendingOvertime: () => ['overtime', 'pending'] as const,
 } as const;

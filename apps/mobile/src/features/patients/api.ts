@@ -192,6 +192,36 @@ export function useCreatePatient() {
 }
 
 /** The therapists a receptionist or admin can assign work to. */
+/**
+ * The Assessment tab is view/edit (docs/02-MOBILE.md § 3.7). Only the clinical
+ * columns are touched here, which is also all a therapist is allowed to change
+ * (see the patients_restrict_therapist_columns trigger).
+ */
+export function useUpdateAssessment(patientId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (assessment: Record<string, string>) => {
+      // Blank fields are dropped rather than stored as empty strings, so an
+      // untouched form does not litter the record with keys.
+      const cleaned = Object.fromEntries(
+        Object.entries(assessment)
+          .map(([key, value]): [string, string] => [key, value.trim()])
+          .filter(([, value]) => value.length > 0),
+      );
+
+      const { error } = await supabase
+        .from('patients')
+        .update({ initial_assessment: cleaned })
+        .eq('id', patientId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.patient(patientId) });
+    },
+  });
+}
+
 export function useTherapists() {
   return useQuery({
     queryKey: ['therapists'],

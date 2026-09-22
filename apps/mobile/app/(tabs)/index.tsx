@@ -3,9 +3,11 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { AdminOnly, Badge, Button, Card, ErrorState, Screen, SkeletonList } from '@/components';
 import { liveStatus, useDayAppointments, type Appointment } from '@/features/appointments/api';
+import { useAppointmentsRealtime } from '@/features/appointments/use-realtime';
 import { useSession } from '@/features/auth/session';
 import { useRooms, groupByFloor, type Room } from '@/features/clinic/api';
 import { useDaySummary } from '@/features/dashboard/api';
+import { usePendingOvertimeCount } from '@/features/team/api';
 import { formatTime } from '@/lib/format';
 import { roleLabels } from '@/lib/labels';
 import { colors, radius, spacing, tabBarHeight, typography } from '@/lib/theme';
@@ -18,6 +20,10 @@ export default function PanelScreen() {
   const appointments = useDayAppointments(today);
   const summary = useDaySummary(today);
   const rooms = useRooms();
+  // Admin-only figure; RLS returns 0 rows for everyone else.
+  const pendingOvertime = usePendingOvertimeCount();
+  // The live status card is only "live" if it hears about new bookings.
+  useAppointmentsRealtime();
 
   if (appointments.isError) {
     return (
@@ -87,7 +93,12 @@ export default function PanelScreen() {
         <Action label="Takvim" onPress={() => router.push('/(tabs)/calendar')} />
         <Action label="Hastalar" onPress={() => router.push('/(tabs)/patients')} />
         <AdminOnly>
-          <Action label="Ekip & mesai" onPress={() => router.push('/team')} />
+          <Action
+            label="Ekip & mesai"
+            badge={pendingOvertime.data}
+            badgeVariant="warning"
+            onPress={() => router.push('/team')}
+          />
         </AdminOnly>
         <Action
           label="Ödeme al"
@@ -102,6 +113,16 @@ export default function PanelScreen() {
           onPress={() => router.push('/(tabs)/patients?filter=ending')}
         />
         <Action label="Yeni hasta" onPress={() => router.push('/(tabs)/patients?new=1')} />
+        {/* The common case is "I just finished this session, write it up", so
+            this jumps straight to the session in progress and falls back to the
+            next one; with neither, the calendar is where you pick a session. */}
+        <Action
+          label="Seans notu"
+          onPress={() => {
+            const target = current[0] ?? next;
+            router.push(target ? `/session-note/${target.id}` : '/(tabs)/calendar');
+          }}
+        />
       </View>
 
       {/* Room occupancy per floor */}

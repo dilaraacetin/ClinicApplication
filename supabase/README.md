@@ -15,8 +15,9 @@ detailed schema and RLS design.
 | `docker/docker-compose.klinikapp.yml` | **Our** security layer — session limits, password policy, sign-up disabled |
 | `migrations/`                         | Ordered SQL migration files (schema, RLS, triggers)                        |
 | `seed/`                               | Development seed data (1 clinic, 6 users, 20 patients, 20 appointments)    |
-| `functions/`                          | Edge functions (SMS reminders) — **phase 4**                               |
+| `functions/`                          | Edge functions: `send-reminders`                                           |
 | `tests/`                              | pgTAP tests: RLS and business rules                                        |
+| `cron/`                               | Scheduled jobs: nightly SMS reminders                                      |
 | `backup/`                             | `pg_dump`-based daily backup script                                        |
 
 ## Development environment
