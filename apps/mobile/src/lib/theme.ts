@@ -31,6 +31,12 @@ export const colors = {
   neutralSoft: '#F1F1EE',
   /** Background of loading-skeleton blocks */
   skeleton: '#EFEFEC',
+  /**
+   * The "planned" reference bar in the weekly chart. Deliberately a light
+   * track rather than a competing series colour: against teal, the muted text
+   * grey scores ΔE 10 in normal vision, which is too close to read apart.
+   */
+  chartTrack: '#CFCFC8',
   /** Text drawn on coral/teal buttons */
   onAccent: '#FFFFFF',
 } as const;

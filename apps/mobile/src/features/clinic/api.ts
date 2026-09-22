@@ -1,5 +1,5 @@
 /** Floors and rooms — the calendar columns and the room picker read from here. */
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query-keys';
 import { supabase } from '@/lib/supabase';
 
@@ -74,4 +74,108 @@ export function groupByFloor(rooms: Room[]): Floor[] {
     }
   }
   return [...floors.values()];
+}
+
+/**
+ * Floor and room management (docs/02-MOBILE.md § 3.11). Only an admin may
+ * write; RLS rejects everyone else, so the UI lock is a courtesy, not the
+ * control.
+ */
+export function useCreateFloor() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: { clinicId: string; name: string; sortOrder: number }) => {
+      const { error } = await supabase.from('floors').insert({
+        clinic_id: input.clinicId,
+        name: input.name.trim(),
+        sort_order: input.sortOrder,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.rooms });
+    },
+  });
+}
+
+export function useCreateRoom() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: {
+      clinicId: string;
+      floorId: string;
+      name: string;
+      sortOrder: number;
+      roomType: Room['roomType'];
+      capacity: number;
+    }) => {
+      const { error } = await supabase.from('rooms').insert({
+        clinic_id: input.clinicId,
+        floor_id: input.floorId,
+        name: input.name.trim(),
+        sort_order: input.sortOrder,
+        room_type: input.roomType,
+        capacity: input.capacity,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.rooms });
+    },
+  });
+}
+
+export function useUpdateRoom() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: {
+      id: string;
+      name?: string;
+      roomType?: Room['roomType'];
+      capacity?: number;
+      isActive?: boolean;
+    }) => {
+      const { data, error } = await supabase
+        .from('rooms')
+        .update({
+          ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+          ...(input.roomType !== undefined ? { room_type: input.roomType } : {}),
+          ...(input.capacity !== undefined ? { capacity: input.capacity } : {}),
+          ...(input.isActive !== undefined ? { is_active: input.isActive } : {}),
+        })
+        .eq('id', input.id)
+        .select('id');
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error('Salon güncellenemedi: bu işlem için yetkiniz yok.');
+      }
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.rooms });
+    },
+  });
+}
+
+export function useRenameFloor() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: { id: string; name: string }) => {
+      const { data, error } = await supabase
+        .from('floors')
+        .update({ name: input.name.trim() })
+        .eq('id', input.id)
+        .select('id');
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error('Kat güncellenemedi: bu işlem için yetkiniz yok.');
+      }
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.rooms });
+    },
+  });
 }

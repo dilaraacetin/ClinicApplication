@@ -74,5 +74,5 @@ printed by `npm run db:start` into `apps/mobile/.env`.
 | Phase 0 | Monorepo, Supabase docker setup, Expo skeleton, design tokens, core components, CI | ✅     |
 | Phase 1 | Schema, migrations, RLS, seed data, audit log, pgTAP tests                         | ✅     |
 | Phase 2 | Mobile core — auth, dashboard, calendar, patients, session notes                   | ✅     |
-| Phase 3 | Team & overtime, work schedules, settings                                          | ⬜     |
+| Phase 3 | Team & overtime, work schedules, settings                                          | ✅     |
 | Phase 4 | SMS reminders, realtime, empty/error states, EAS distribution                      | ⬜     |

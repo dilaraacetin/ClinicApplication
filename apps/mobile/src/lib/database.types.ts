@@ -936,6 +936,16 @@ export type Database = {
           worked_minutes: number
         }[]
       }
+      get_therapist_week: {
+        Args: { p_therapist_id: string; p_week_start: string }
+        Returns: {
+          day: string
+          overtime_minutes: number
+          planned_minutes: number
+          session_count: number
+          worked_minutes: number
+        }[]
+      }
       is_admin: { Args: never; Returns: boolean }
       log_patient_access: { Args: { p_patient_id: string }; Returns: undefined }
     }
