@@ -117,7 +117,8 @@ export default function CalendarScreen() {
       {/* Floor filter */}
       <View style={styles.segmented}>
         <Segment
-          label={`Tümü · ${rooms.data?.length ?? 0} salon`}
+          label="Tümü"
+          detail={`${rooms.data?.length ?? 0} salon`}
           active={floorId === null}
           onPress={() => setFloorId(null)}
         />
@@ -125,6 +126,7 @@ export default function CalendarScreen() {
           <Segment
             key={floor.id}
             label={floor.name}
+            detail={`${floor.rooms.length} salon`}
             active={floorId === floor.id}
             onPress={() => setFloorId(floor.id)}
           />
@@ -198,22 +200,23 @@ export default function CalendarScreen() {
 
 function Segment({
   label,
+  detail,
   active,
   onPress,
-}: {
-  label: string;
-  active: boolean;
-  onPress: () => void;
-}) {
+}: Readonly<{ label: string; detail: string; active: boolean; onPress: () => void }>) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
+      accessibilityLabel={`${label}, ${detail}`}
       onPress={onPress}
       style={[styles.segment, active && styles.segmentActive]}
     >
       <Text style={[styles.segmentLabel, active && styles.segmentLabelActive]} numberOfLines={1}>
         {label}
+      </Text>
+      <Text style={styles.segmentDetail} numberOfLines={1}>
+        {detail}
       </Text>
     </Pressable>
   );
@@ -378,17 +381,25 @@ const styles = StyleSheet.create({
   dayNumber: { ...typography.bodyStrong, color: colors.text },
   dayTextActive: { color: colors.onAccent },
 
-  segmented: { flexDirection: 'row', gap: spacing.xs },
-  segment: {
-    flexShrink: 1,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.pill,
+  segmented: {
+    flexDirection: 'row',
+    gap: spacing.xs,
     backgroundColor: colors.neutralSoft,
+    borderRadius: radius.md,
+    padding: spacing.xs,
   },
-  segmentActive: { backgroundColor: colors.primarySoft },
-  segmentLabel: { ...typography.label, color: colors.textMuted },
-  segmentLabelActive: { color: colors.primary },
+  segment: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.sm,
+  },
+  segmentActive: { backgroundColor: colors.surface },
+  segmentLabel: { ...typography.bodyStrong, color: colors.textMuted },
+  segmentLabelActive: { color: colors.text },
+  segmentDetail: { ...typography.label, color: colors.textMuted, fontWeight: '400' },
 
   legend: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
@@ -459,6 +470,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
   },
-  nowLabel: { ...typography.label, color: colors.primary, width: GUTTER_WIDTH - spacing.xs },
+  nowLabel: {
+    ...typography.label,
+    color: colors.onAccent,
+    backgroundColor: colors.primary,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    overflow: 'hidden',
+  },
   nowRule: { flex: 1, height: 2, backgroundColor: colors.primary, borderRadius: radius.pill },
 });

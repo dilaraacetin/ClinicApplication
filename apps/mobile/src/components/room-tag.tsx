@@ -1,23 +1,44 @@
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { colors, radius, spacing, typography } from '@/lib/theme';
 
+/**
+ * Floor·room tag: `K2·S3`.
+ *
+ * Two ways in, because the label arrives two ways: screens that hold a floor
+ * and room index build it here, while everything reading the `room_labels`
+ * view already has the finished string. Without the `label` form the component
+ * did not fit the data any screen actually had, so screens re-implemented the
+ * tag as plain text and lost the light teal pill (docs/00-PROJE-GENEL.md § 4).
+ */
 type RoomTagProps = {
-  /** Floor index — 2 for "Kat 2" */
-  floor: number;
-  /** Room index — 3 for "Salon 3" */
-  room: number;
   size?: 'sm' | 'md';
   style?: StyleProp<ViewStyle>;
-};
+} & (
+  | {
+      /** Floor index — 2 for "Kat 2" */
+      floor: number;
+      /** Room index — 3 for "Salon 3" */
+      room: number;
+      label?: never;
+    }
+  | {
+      /** Ready-made label from the server, e.g. `K2·S3`. */
+      label: string;
+      floor?: never;
+      room?: never;
+    }
+);
 
-/** Floor·room tag: `K2·S3`. The label is derived client-side from floor + room. */
-export function RoomTag({ floor, room, size = 'md', style }: RoomTagProps) {
-  const label = formatRoomLabel(floor, room);
+export function RoomTag({ size = 'md', style, ...source }: RoomTagProps) {
+  const label = source.label ?? formatRoomLabel(source.floor as number, source.room as number);
+  const accessibilityLabel =
+    source.label === undefined ? `Kat ${source.floor}, Salon ${source.room}` : label;
+
   return (
     <View style={[styles.tag, size === 'sm' && styles.tagSm, style]}>
       <Text
         style={[styles.text, size === 'sm' && styles.textSm]}
-        accessibilityLabel={`Kat ${floor}, Salon ${room}`}
+        accessibilityLabel={accessibilityLabel}
       >
         {label}
       </Text>

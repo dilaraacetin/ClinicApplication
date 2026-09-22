@@ -758,6 +758,77 @@ export type Database = {
           },
         ]
       }
+      sms_logs: {
+        Row: {
+          appointment_id: string | null
+          clinic_id: string
+          error: string | null
+          id: number
+          message: string
+          patient_id: string | null
+          phone_masked: string
+          provider: string | null
+          provider_message_id: string | null
+          sent_at: string
+          status: string
+        }
+        Insert: {
+          appointment_id?: string | null
+          clinic_id: string
+          error?: string | null
+          id?: never
+          message: string
+          patient_id?: string | null
+          phone_masked: string
+          provider?: string | null
+          provider_message_id?: string | null
+          sent_at?: string
+          status: string
+        }
+        Update: {
+          appointment_id?: string | null
+          clinic_id?: string
+          error?: string | null
+          id?: never
+          message?: string
+          patient_id?: string | null
+          phone_masked?: string
+          provider?: string | null
+          provider_message_id?: string | null
+          sent_at?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sms_logs_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "appointments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sms_logs_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sms_logs_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patient_balances"
+            referencedColumns: ["patient_id"]
+          },
+          {
+            foreignKeyName: "sms_logs_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       work_schedules: {
         Row: {
           clinic_id: string
@@ -918,6 +989,41 @@ export type Database = {
           session_count: number
         }[]
       }
+      get_monthly_revenue: {
+        Args: { p_months?: number }
+        Returns: {
+          collected: number
+          month: string
+          sessions_delivered: number
+        }[]
+      }
+      get_reminder_targets: {
+        Args: { p_date: string }
+        Returns: {
+          appointment_id: string
+          clinic_id: string
+          clinic_name: string
+          local_time: string
+          patient_id: string
+          patient_name: string
+          phone: string
+          phone_masked: string
+          starts_at: string
+        }[]
+      }
+      get_revenue_summary: {
+        Args: { p_from: string; p_to: string }
+        Returns: {
+          collected: number
+          new_patients: number
+          outstanding: number
+          outstanding_patients: number
+          packages_sold: number
+          packages_value: number
+          payment_count: number
+          sessions_delivered: number
+        }[]
+      }
       get_team_overview: {
         Args: { p_week_start: string }
         Returns: {
@@ -929,6 +1035,8 @@ export type Database = {
           next_starts_at: string
           pending_overtime_minutes: number
           planned_minutes: number
+          shift_ends_at: string
+          shift_starts_at: string
           therapist_id: string
           title: string
           today_cancelled: number
@@ -948,6 +1056,7 @@ export type Database = {
       }
       is_admin: { Args: never; Returns: boolean }
       log_patient_access: { Args: { p_patient_id: string }; Returns: undefined }
+      mask_phone: { Args: { p_phone: string }; Returns: string }
     }
     Enums: {
       [_ in never]: never

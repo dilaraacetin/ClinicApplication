@@ -1,11 +1,23 @@
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { AdminOnly, Badge, Button, Card, ErrorState, Screen, SkeletonList } from '@/components';
+import { format } from 'date-fns';
+import { tr } from 'date-fns/locale';
+import {
+  AdminOnly,
+  Badge,
+  Button,
+  Card,
+  ErrorState,
+  Icon,
+  Screen,
+  SkeletonList,
+} from '@/components';
+import type { IconName } from '@/components/icon';
 import { liveStatus, useDayAppointments, type Appointment } from '@/features/appointments/api';
 import { useAppointmentsRealtime } from '@/features/appointments/use-realtime';
 import { useSession } from '@/features/auth/session';
-import { useRooms, groupByFloor, type Room } from '@/features/clinic/api';
+import { useRooms, groupByFloor, type Floor, type Room } from '@/features/clinic/api';
 import { useDaySummary } from '@/features/dashboard/api';
 import { usePendingOvertimeCount } from '@/features/team/api';
 import { formatTime } from '@/lib/format';
@@ -14,7 +26,7 @@ import { colors, radius, spacing, tabBarHeight, typography } from '@/lib/theme';
 
 export default function PanelScreen() {
   const router = useRouter();
-  const { profile, role } = useSession();
+  const { profile, role, isAdmin } = useSession();
   const today = useMemo(() => new Date(), []);
 
   const appointments = useDayAppointments(today);
@@ -36,64 +48,96 @@ export default function PanelScreen() {
   const list = appointments.data ?? [];
   const { current, next, inProgressCount } = liveStatus(list);
 
+  // The bell marks anything the clinic still owes attention to.
+  const hasAlerts =
+    (summary.data?.pendingPaymentPatients ?? 0) > 0 || (isAdmin && (pendingOvertime.data ?? 0) > 0);
+
   return (
     <Screen bottomInset={tabBarHeight}>
+      {/* Header */}
       <View style={styles.header}>
-        <View style={styles.headerText}>
-          <Text style={styles.greeting} numberOfLines={1}>
-            Hoş geldin, {profile?.full_name?.split(' ')[0] ?? '—'}
-          </Text>
-          <Text style={styles.clinic}>Denge Fizyoterapi & Reformer</Text>
+        <View style={styles.logo}>
+          <Icon name="leaf" size={22} color={colors.onAccent} />
         </View>
-        {role ? <Badge label={roleLabels[role]} variant="success" /> : null}
+
+        <View style={styles.headerText}>
+          <Text style={styles.clinicLine} numberOfLines={1}>
+            Denge Fizyoterapi · {format(today, 'EEE, d MMMM', { locale: tr })}
+          </Text>
+          <View style={styles.greetingRow}>
+            <Text style={styles.greeting} numberOfLines={1}>
+              Hoş geldin, {profile?.full_name?.split(' ')[0] ?? '—'}
+            </Text>
+            {role ? <Badge label={roleLabels[role]} variant="success" /> : null}
+          </View>
+        </View>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={hasAlerts ? 'Bildirimler, bekleyen iş var' : 'Bildirimler'}
+          onPress={() => router.push('/day-summary')}
+          style={styles.bell}
+        >
+          <Icon name="bell" size={20} color={colors.text} />
+          {hasAlerts ? <View style={styles.bellDot} /> : null}
+        </Pressable>
       </View>
 
       {/* Live status */}
       <Card tone="primary">
-        <View style={styles.liveHeader}>
-          <Text style={styles.liveNow}>ŞU AN · {formatTime(new Date())}</Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/day-summary')}
-            hitSlop={8}
-          >
-            <Text style={styles.link}>Günün özeti ›</Text>
-          </Pressable>
+        <View style={styles.liveTop}>
+          <View style={styles.liveDot} />
+          <Text style={styles.liveNow}>ŞU AN · {formatTime(today)}</Text>
         </View>
 
         {appointments.isPending ? (
-          <SkeletonList rows={1} rowHeight={48} />
+          <SkeletonList rows={1} rowHeight={44} />
         ) : (
-          <>
-            <Text style={styles.liveCount}>
-              {inProgressCount > 0
-                ? `${inProgressCount} seans devam ediyor`
-                : 'Şu an devam eden seans yok'}
-            </Text>
-            {current.length > 0 ? (
-              <Text style={styles.liveDetail} numberOfLines={1}>
-                {current.map((a) => `${a.patientName} ${a.roomLabel}`).join(' · ')}
+          <View style={styles.liveBody}>
+            <View style={styles.liveText}>
+              <Text style={styles.liveCount}>
+                {inProgressCount > 0
+                  ? `${inProgressCount} seans devam ediyor`
+                  : 'Şu an devam eden seans yok'}
               </Text>
-            ) : null}
-            <Text style={styles.liveDetail} numberOfLines={1}>
-              {next
-                ? `Sonraki: ${formatTime(next.startsAt)} · ${next.patientName} ${next.roomLabel}`
-                : 'Bugün başka randevu yok'}
-            </Text>
-          </>
+              <View style={styles.liveNextRow}>
+                <Text style={styles.liveDetail} numberOfLines={1}>
+                  {next
+                    ? `Sonraki: ${formatTime(next.startsAt)} · ${next.patientName}`
+                    : current[0]
+                      ? `Şu an: ${current[0].patientName}`
+                      : 'Bugün başka randevu yok'}
+                </Text>
+                {(next ?? current[0]) ? (
+                  <Text style={styles.liveRoom}>{(next ?? current[0])!.roomLabel}</Text>
+                ) : null}
+              </View>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/day-summary')}
+              hitSlop={8}
+            >
+              <Text style={styles.link}>Günün özeti ›</Text>
+            </Pressable>
+          </View>
         )}
       </Card>
 
       {/* The one coral CTA on this screen */}
-      <Button label="Yeni randevu" onPress={() => router.push('/appointment/new')} fullWidth />
+      <Button label="+  Yeni randevu" onPress={() => router.push('/appointment/new')} fullWidth />
 
       {/* Actions */}
+      <Text style={styles.sectionTitle}>İşlemler</Text>
       <View style={styles.grid}>
-        <Action label="Günün özeti" onPress={() => router.push('/day-summary')} />
-        <Action label="Takvim" onPress={() => router.push('/(tabs)/calendar')} />
-        <Action label="Hastalar" onPress={() => router.push('/(tabs)/patients')} />
-        <AdminOnly>
+        <Action icon="panel" label="Günün özeti" onPress={() => router.push('/day-summary')} />
+        <Action icon="calendar" label="Takvim" onPress={() => router.push('/(tabs)/calendar')} />
+        <Action icon="patients" label="Hastalar" onPress={() => router.push('/(tabs)/patients')} />
+
+        <AdminOnly fallback={<View style={styles.action} />}>
           <Action
+            icon="team"
             label="Ekip & mesai"
             badge={pendingOvertime.data}
             badgeVariant="warning"
@@ -101,63 +145,84 @@ export default function PanelScreen() {
           />
         </AdminOnly>
         <Action
+          icon="payment"
           label="Ödeme al"
           badge={summary.data?.pendingPaymentPatients}
           badgeVariant="danger"
           onPress={() => router.push('/(tabs)/patients?filter=debt')}
         />
         <Action
+          icon="package"
           label="Paketler"
           badge={summary.data?.endingPackagePatients}
           badgeVariant="warning"
           onPress={() => router.push('/(tabs)/patients?filter=ending')}
         />
-        <Action label="Yeni hasta" onPress={() => router.push('/(tabs)/patients?new=1')} />
+
         {/* The common case is "I just finished this session, write it up", so
             this jumps straight to the session in progress and falls back to the
             next one; with neither, the calendar is where you pick a session. */}
         <Action
+          icon="note"
           label="Seans notu"
           onPress={() => {
             const target = current[0] ?? next;
             router.push(target ? `/session-note/${target.id}` : '/(tabs)/calendar');
           }}
         />
+        <Action
+          icon="userPlus"
+          label="Yeni hasta"
+          onPress={() => router.push('/(tabs)/patients?new=1')}
+        />
+        <AdminOnly fallback={<View style={styles.action} />}>
+          <Action icon="reports" label="Raporlar" onPress={() => router.push('/reports')} />
+        </AdminOnly>
       </View>
 
       {/* Room occupancy per floor */}
-      <Text style={styles.sectionTitle}>Salon durumu</Text>
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Salon durumu</Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/(tabs)/calendar')}
+          hitSlop={8}
+        >
+          <Text style={styles.link}>Takvimde gör</Text>
+        </Pressable>
+      </View>
+
       {rooms.isPending ? (
-        <SkeletonList rows={2} rowHeight={72} />
+        <SkeletonList rows={1} rowHeight={140} />
       ) : (
-        groupByFloor(rooms.data ?? []).map((floor) => (
-          <View key={floor.id} style={styles.floor}>
-            <Text style={styles.floorName}>{floor.name}</Text>
-            <View style={styles.roomRow}>
-              {floor.rooms.map((room) => (
-                <RoomStatus key={room.id} room={room} appointments={list} />
-              ))}
-            </View>
-          </View>
-        ))
+        <Card style={styles.floorCard}>
+          {groupByFloor(rooms.data ?? []).map((floor) => (
+            <FloorRow key={floor.id} floor={floor} appointments={list} />
+          ))}
+        </Card>
       )}
     </Screen>
   );
 }
 
 function Action({
+  icon,
   label,
   onPress,
   badge,
   badgeVariant = 'neutral',
-}: {
+}: Readonly<{
+  icon: IconName;
   label: string;
   onPress: () => void;
   badge?: number;
   badgeVariant?: 'neutral' | 'danger' | 'warning';
-}) {
+}>) {
   return (
     <Card onPress={onPress} accessibilityLabel={label} style={styles.action}>
+      <View style={styles.actionIcon}>
+        <Icon name={icon} size={20} color={colors.primary} />
+      </View>
       <Text style={styles.actionLabel} numberOfLines={2}>
         {label}
       </Text>
@@ -168,8 +233,25 @@ function Action({
   );
 }
 
+/** One floor per row: its name on the left, its rooms alongside. */
+function FloorRow({
+  floor,
+  appointments,
+}: Readonly<{ floor: Floor; appointments: Appointment[] }>) {
+  return (
+    <View style={styles.floorRow}>
+      <Text style={styles.floorName}>{floor.name}</Text>
+      <View style={styles.roomRow}>
+        {floor.rooms.map((room) => (
+          <RoomStatus key={room.id} room={room} appointments={appointments} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
 /** Occupied rooms show the patient; free rooms show when they fill up next. */
-function RoomStatus({ room, appointments }: { room: Room; appointments: Appointment[] }) {
+function RoomStatus({ room, appointments }: Readonly<{ room: Room; appointments: Appointment[] }>) {
   const now = new Date();
   const roomAppointments = appointments.filter(
     (a) => a.roomId === room.id && a.status !== 'cancelled',
@@ -179,74 +261,133 @@ function RoomStatus({ room, appointments }: { room: Room; appointments: Appointm
   );
   const upcoming = roomAppointments.find((a) => new Date(a.startsAt) > now);
 
+  // "Ayşe Y." — the surname is initialised so a room card fits one line.
+  const shortName = occupant ? shorten(occupant.patientName) : null;
+
   return (
     <View style={[styles.roomCard, occupant ? styles.roomBusy : styles.roomFree]}>
-      <Text style={styles.roomLabel}>
+      <Text style={[styles.roomLabel, !occupant && styles.roomLabelFree]}>
         K{room.floorNo}·S{room.roomNo}
       </Text>
       <Text
         style={[styles.roomState, occupant ? styles.roomStateBusy : undefined]}
         numberOfLines={1}
       >
-        {occupant
-          ? occupant.patientName
-          : upcoming
-            ? `Boş · ${formatTime(upcoming.startsAt)}`
-            : 'Boş'}
+        {shortName ?? (upcoming ? `Boş · ${formatTime(upcoming.startsAt)}` : 'Boş')}
       </Text>
     </View>
   );
 }
 
+function shorten(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length < 2) return fullName;
+  return `${parts[0]} ${parts[parts.length - 1]?.[0] ?? ''}.`;
+}
+
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  logo: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerText: { flex: 1, gap: 2 },
+  clinicLine: { ...typography.label, color: colors.textMuted, fontWeight: '400' },
+  greetingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  greeting: { ...typography.h1, color: colors.text, flexShrink: 1 },
+  bell: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellDot: {
+    position: 'absolute',
+    top: 11,
+    right: 12,
+    width: 8,
+    height: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
+  },
+
+  liveTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  liveDot: { width: 7, height: 7, borderRadius: radius.pill, backgroundColor: colors.primary },
+  liveNow: { ...typography.label, color: colors.primary, letterSpacing: 0.5 },
+  liveBody: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: spacing.md,
+    marginTop: spacing.sm,
   },
-  headerText: { flexShrink: 1, gap: 2 },
-  greeting: { ...typography.h1, color: colors.text },
-  clinic: { ...typography.caption, color: colors.textMuted },
+  liveText: { flex: 1, gap: spacing.xs },
+  liveCount: { ...typography.h2, color: colors.text },
+  liveNextRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  liveDetail: { ...typography.caption, color: colors.textMuted, flexShrink: 1 },
+  liveRoom: {
+    ...typography.label,
+    color: colors.primary,
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+    overflow: 'hidden',
+  },
+  link: { ...typography.caption, color: colors.primary, fontWeight: '600' },
 
-  liveHeader: {
+  sectionTitle: { ...typography.h2, color: colors.text },
+  sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: spacing.sm,
+    gap: spacing.sm,
   },
-  liveNow: { ...typography.label, color: colors.primary, letterSpacing: 0.5 },
-  link: { ...typography.caption, color: colors.primary, fontWeight: '600' },
-  liveCount: { ...typography.h3, color: colors.text },
-  liveDetail: { ...typography.caption, color: colors.textMuted, marginTop: spacing.xs },
 
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   action: {
     flexGrow: 1,
     flexBasis: '30%',
-    minHeight: 72,
-    justifyContent: 'center',
+    minHeight: 96,
     padding: spacing.md,
+    gap: spacing.sm,
+  },
+  actionIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.md,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   actionLabel: { ...typography.bodyStrong, color: colors.text },
-  actionBadge: { marginTop: spacing.xs },
+  actionBadge: { position: 'absolute', top: spacing.md, right: spacing.md },
 
-  sectionTitle: { ...typography.h2, color: colors.text },
-  floor: { gap: spacing.sm },
-  floorName: { ...typography.caption, color: colors.textMuted },
-  roomRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  floorCard: { padding: spacing.md, gap: spacing.sm },
+  floorRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  floorName: { ...typography.caption, color: colors.textMuted, width: 44 },
+  roomRow: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   roomCard: {
     flexGrow: 1,
-    flexBasis: '30%',
-    minHeight: 60,
+    flexBasis: '28%',
+    minHeight: 56,
     borderRadius: radius.md,
     padding: spacing.sm,
-    gap: spacing.xs,
+    gap: 2,
     justifyContent: 'center',
   },
   roomBusy: { backgroundColor: colors.primarySoft },
-  roomFree: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  roomFree: { backgroundColor: colors.neutralSoft },
   roomLabel: { ...typography.label, color: colors.primary },
+  roomLabelFree: { color: colors.text },
   roomState: { ...typography.caption, color: colors.textMuted },
-  roomStateBusy: { color: colors.text, fontWeight: '500' },
+  roomStateBusy: { color: colors.primary, fontWeight: '500' },
 });

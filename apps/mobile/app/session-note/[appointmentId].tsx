@@ -137,7 +137,7 @@ export default function SessionNoteScreen() {
       style={styles.flex}
     >
       <Screen>
-        <ScreenHeader title={isFinal ? 'Seans notu' : 'Yeni seans notu'} />
+        <ScreenHeader title={isFinal ? 'Seans notu' : 'Yeni seans notu'} variant="close" centered />
 
         {/* Context card */}
         <Card tone="primary">
@@ -241,7 +241,7 @@ function SoapForm({
               style={styles.action}
             />
             <Button
-              label="Kaydet"
+              label="✓  Kaydet"
               onPress={() => onSave(draft, 'final')}
               disabled={!hasContent}
               loading={isSaving && savingStatus === 'final'}

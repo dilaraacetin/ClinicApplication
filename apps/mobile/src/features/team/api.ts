@@ -22,6 +22,9 @@ export type TeamMember = {
   currentRoomLabel: string | null;
   nextStartsAt: string | null;
   nextRoomLabel: string | null;
+  /** Today's shift, `null` on a day off. Drives "Mesai 12:30'da başlıyor". */
+  shiftStartsAt: string | null;
+  shiftEndsAt: string | null;
   plannedMinutes: number;
   workedMinutes: number;
   pendingOvertimeMinutes: number;
@@ -49,6 +52,9 @@ export function useTeamOverview(date: Date) {
         currentRoomLabel: row.current_room_label,
         nextStartsAt: row.next_starts_at,
         nextRoomLabel: row.next_room_label,
+        // Postgres hands back `13:00:00`; the UI only ever shows HH:MM.
+        shiftStartsAt: row.shift_starts_at?.slice(0, 5) ?? null,
+        shiftEndsAt: row.shift_ends_at?.slice(0, 5) ?? null,
         plannedMinutes: row.planned_minutes,
         workedMinutes: row.worked_minutes,
         pendingOvertimeMinutes: row.pending_overtime_minutes,
@@ -189,10 +195,19 @@ export function useApproveOvertime(therapistId: string) {
 }
 
 /** The patients a therapist is currently responsible for — their detail screen's last card. */
+export type TherapistPatient = {
+  id: string;
+  fullName: string;
+  diagnosis: string | null;
+  usedSessions: number;
+  totalSessions: number;
+  remainingSessions: number;
+};
+
 export function useTherapistPatients(therapistId: string) {
   return useQuery({
     queryKey: ['therapist-patients', therapistId],
-    queryFn: async () => {
+    queryFn: async (): Promise<TherapistPatient[]> => {
       const { data, error } = await supabase
         .from('patients')
         .select('id, full_name, diagnosis')
@@ -201,7 +216,33 @@ export function useTherapistPatients(therapistId: string) {
         .order('full_name');
 
       if (error) throw error;
-      return data;
+      const rows = data ?? [];
+      if (rows.length === 0) return [];
+
+      // Balances live in a view, which PostgREST cannot embed through a
+      // foreign key, so they are fetched alongside and merged by patient id.
+      const { data: balances, error: balanceError } = await supabase
+        .from('patient_balances')
+        .select('patient_id, used_sessions, total_sessions, remaining_sessions')
+        .in(
+          'patient_id',
+          rows.map((row) => row.id),
+        );
+      if (balanceError) throw balanceError;
+
+      const byPatient = new Map((balances ?? []).map((row) => [row.patient_id!, row]));
+
+      return rows.map((row) => {
+        const balance = byPatient.get(row.id);
+        return {
+          id: row.id,
+          fullName: row.full_name,
+          diagnosis: row.diagnosis,
+          usedSessions: balance?.used_sessions ?? 0,
+          totalSessions: balance?.total_sessions ?? 0,
+          remainingSessions: balance?.remaining_sessions ?? 0,
+        };
+      });
     },
     enabled: Boolean(therapistId),
   });

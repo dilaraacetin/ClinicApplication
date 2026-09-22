@@ -1,15 +1,26 @@
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Avatar, Badge, EmptyState, ErrorState, Fab, Screen, SkeletonList } from '@/components';
+import {
+  Avatar,
+  Badge,
+  Card,
+  EmptyState,
+  ErrorState,
+  Fab,
+  Icon,
+  Screen,
+  SkeletonList,
+} from '@/components';
 import { TextField } from '@/components/text-field';
 import { NewPatientSheet } from '@/features/patients/new-patient-sheet';
 import { usePatients, type PatientListItem } from '@/features/patients/api';
 import { formatDebt } from '@/lib/format';
-import { colors, radius, spacing, tabBarHeight, typography } from '@/lib/theme';
+import { colors, minTouchTarget, radius, spacing, tabBarHeight, typography } from '@/lib/theme';
 import { useDebounced } from '@/lib/use-debounced';
 
 type Filter = 'all' | 'ending' | 'debt';
+type SortBy = 'name' | 'remaining' | 'debt';
 
 export default function PatientsScreen() {
   const router = useRouter();
@@ -19,6 +30,7 @@ export default function PatientsScreen() {
   const [filter, setFilter] = useState<Filter>(
     params.filter === 'ending' || params.filter === 'debt' ? params.filter : 'all',
   );
+  const [sortBy, setSortBy] = useState<SortBy>('name');
   const [creating, setCreating] = useState(params.new === '1');
 
   const debouncedSearch = useDebounced(search);
@@ -35,42 +47,81 @@ export default function PatientsScreen() {
   }, [patients.data]);
 
   const visible = useMemo(() => {
-    const list = patients.data ?? [];
-    if (filter === 'ending') {
-      return list.filter((p) => p.remainingSessions > 0 && p.remainingSessions <= 2);
+    const list = [...(patients.data ?? [])];
+
+    const filtered =
+      filter === 'ending'
+        ? list.filter((p) => p.remainingSessions > 0 && p.remainingSessions <= 2)
+        : filter === 'debt'
+          ? list.filter((p) => p.balanceDue > 0)
+          : list;
+
+    if (sortBy === 'remaining') {
+      return filtered.sort((a, b) => a.remainingSessions - b.remainingSessions);
     }
-    if (filter === 'debt') return list.filter((p) => p.balanceDue > 0);
-    return list;
-  }, [patients.data, filter]);
+    if (sortBy === 'debt') {
+      return filtered.sort((a, b) => b.balanceDue - a.balanceDue);
+    }
+    return filtered.sort((a, b) => a.fullName.localeCompare(b.fullName, 'tr'));
+  }, [patients.data, filter, sortBy]);
+
+  /** Cycles name → fewest sessions left → largest debt. */
+  function cycleSort() {
+    setSortBy((current) =>
+      current === 'name' ? 'remaining' : current === 'remaining' ? 'debt' : 'name',
+    );
+  }
 
   return (
     <>
       <Screen scroll={false} bottomInset={tabBarHeight} contentStyle={styles.screen}>
-        <View>
-          <Text style={styles.title}>Hastalar</Text>
-          <Text style={styles.subtitle}>{counts.all} aktif hasta</Text>
+        <View style={styles.header}>
+          <View style={styles.headerText}>
+            <Text style={styles.title}>Hastalar</Text>
+            <Text style={styles.subtitle}>
+              {counts.all} aktif hasta{sortBy !== 'name' ? ` · ${sortLabels[sortBy]}` : ''}
+            </Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Sıralama: ${sortLabels[sortBy]}`}
+            onPress={cycleSort}
+            hitSlop={8}
+            style={styles.circleButton}
+          >
+            <Icon name="sort" size={18} color={colors.text} />
+          </Pressable>
         </View>
 
-        <TextField
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Ad, telefon veya tanı ile ara"
-          autoCapitalize="none"
-          autoCorrect={false}
-          clearButtonMode="while-editing"
-          accessibilityLabel="Hasta ara"
-        />
+        <View style={styles.searchRow}>
+          <View style={styles.searchIcon}>
+            <Icon name="search" size={18} color={colors.textMuted} />
+          </View>
+          <TextField
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Ad, telefon veya tanı ile ara"
+            autoCapitalize="none"
+            autoCorrect={false}
+            clearButtonMode="while-editing"
+            accessibilityLabel="Hasta ara"
+            containerStyle={styles.searchField}
+            style={styles.searchInput}
+          />
+        </View>
 
         <View style={styles.chips}>
           <Chip label="Tümü" active={filter === 'all'} onPress={() => setFilter('all')} />
           <Chip
-            label={`Paketi bitiyor (${counts.ending})`}
+            label="Paketi bitiyor"
+            count={counts.ending}
             active={filter === 'ending'}
             tone="warning"
             onPress={() => setFilter('ending')}
           />
           <Chip
-            label={`Borçlu (${counts.debt})`}
+            label="Borçlu"
+            count={counts.debt}
             active={filter === 'debt'}
             tone="danger"
             onPress={() => setFilter('debt')}
@@ -84,18 +135,25 @@ export default function PatientsScreen() {
         ) : visible.length === 0 ? (
           <PatientsEmptyState searching={search.length > 0} onCreate={() => setCreating(true)} />
         ) : (
-          <FlatList
-            data={visible}
-            keyExtractor={(item) => item.id}
-            contentContainerStyle={styles.list}
-            showsVerticalScrollIndicator={false}
-            renderItem={({ item }) => (
-              <PatientRow
-                patient={item}
-                onPress={() => router.push(`/(tabs)/patients/${item.id}`)}
-              />
-            )}
-          />
+          <Card style={styles.list}>
+            <View style={styles.listHeader}>
+              <Text style={styles.listHeaderLabel}>HASTA</Text>
+              <Text style={styles.listHeaderLabel}>KALAN SEANS</Text>
+            </View>
+
+            <FlatList
+              data={visible}
+              keyExtractor={(item) => item.id}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.listBody}
+              renderItem={({ item }) => (
+                <PatientRow
+                  patient={item}
+                  onPress={() => router.push(`/(tabs)/patients/${item.id}`)}
+                />
+              )}
+            />
+          </Card>
         )}
       </Screen>
 
@@ -113,29 +171,42 @@ export default function PatientsScreen() {
   );
 }
 
+const sortLabels: Record<SortBy, string> = {
+  name: 'ada göre',
+  remaining: 'kalan seansa göre',
+  debt: 'borca göre',
+};
+
 type ChipTone = 'neutral' | 'warning' | 'danger';
 
-type ChipProps = Readonly<{
+function Chip({
+  label,
+  count,
+  active,
+  onPress,
+  tone = 'neutral',
+}: Readonly<{
   label: string;
+  count?: number;
   active: boolean;
   onPress: () => void;
   tone?: ChipTone;
-}>;
-
-function Chip({ label, active, onPress, tone = 'neutral' }: ChipProps) {
-  const activeStyle = chipActiveStyles[tone];
-  const activeLabel = chipActiveLabelStyles[tone];
-
+}>) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
       onPress={onPress}
-      style={[styles.chip, active && activeStyle]}
+      style={[styles.chip, active && chipActiveStyles[tone]]}
     >
-      <Text style={[styles.chipLabel, active && activeLabel]} numberOfLines={1}>
+      <Text style={[styles.chipLabel, active && chipActiveLabels[tone]]} numberOfLines={1}>
         {label}
       </Text>
+      {count !== undefined && count > 0 ? (
+        <View style={[styles.chipCount, chipCountStyles[tone]]}>
+          <Text style={[styles.chipCountLabel, chipCountLabels[tone]]}>{count}</Text>
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -143,11 +214,9 @@ function Chip({ label, active, onPress, tone = 'neutral' }: ChipProps) {
 function PatientRow({
   patient,
   onPress,
-}: Readonly<{
-  patient: PatientListItem;
-  onPress: () => void;
-}>) {
+}: Readonly<{ patient: PatientListItem; onPress: () => void }>) {
   const subtitle = [patient.diagnosis, patient.therapistName].filter(Boolean).join(' · ');
+  const used = patient.totalSessions - patient.remainingSessions;
 
   return (
     <Pressable
@@ -170,7 +239,7 @@ function PatientRow({
       <View style={styles.rowEnd}>
         {patient.totalSessions > 0 ? (
           <Badge
-            label={`${patient.totalSessions - patient.remainingSessions}/${patient.totalSessions}`}
+            label={`${used}/${patient.totalSessions}`}
             variant={patient.remainingSessions <= 2 ? 'warning' : 'success'}
           />
         ) : null}
@@ -205,33 +274,67 @@ function PatientsEmptyState({
 
 const styles = StyleSheet.create({
   screen: { gap: spacing.md },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  headerText: { flex: 1, gap: 2 },
   title: { ...typography.h1, color: colors.text },
   subtitle: { ...typography.caption, color: colors.textMuted },
+  circleButton: {
+    width: minTouchTarget,
+    height: minTouchTarget,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  searchRow: { justifyContent: 'center' },
+  searchIcon: { position: 'absolute', left: spacing.md, zIndex: 1 },
+  searchField: { flex: 1 },
+  searchInput: { paddingLeft: 42 },
 
   chips: { flexDirection: 'row', gap: spacing.xs },
   chip: {
-    flexShrink: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     borderRadius: radius.pill,
-    backgroundColor: colors.neutralSoft,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  chipActiveNeutral: { backgroundColor: colors.primarySoft },
-  chipActiveWarning: { backgroundColor: colors.warningSoft },
-  chipActiveDanger: { backgroundColor: colors.dangerSoft },
-  chipLabel: { ...typography.label, color: colors.textMuted },
-  chipLabelNeutral: { color: colors.primary },
-  chipLabelWarning: { color: colors.warningText },
-  chipLabelDanger: { color: colors.danger },
+  chipLabel: { ...typography.caption, color: colors.textMuted },
+  chipCount: {
+    minWidth: 20,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 1,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+  },
+  chipCountLabel: { ...typography.label },
 
-  list: { gap: spacing.sm, paddingBottom: spacing.xxxl },
+  list: { flex: 1, padding: 0, overflow: 'hidden' },
+  listHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  listHeaderLabel: { ...typography.label, color: colors.textMuted, letterSpacing: 0.5 },
+  listBody: { paddingBottom: spacing.xxxl },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
   },
   rowPressed: { opacity: 0.85 },
   rowBody: { flex: 1, gap: 2 },
@@ -243,13 +346,25 @@ const styles = StyleSheet.create({
 });
 
 const chipActiveStyles: Record<ChipTone, object> = {
-  neutral: styles.chipActiveNeutral,
-  warning: styles.chipActiveWarning,
-  danger: styles.chipActiveDanger,
+  neutral: { backgroundColor: colors.primary, borderColor: colors.primary },
+  warning: { backgroundColor: colors.warningSoft, borderColor: colors.warningSoft },
+  danger: { backgroundColor: colors.dangerSoft, borderColor: colors.dangerSoft },
 };
 
-const chipActiveLabelStyles: Record<ChipTone, object> = {
-  neutral: styles.chipLabelNeutral,
-  warning: styles.chipLabelWarning,
-  danger: styles.chipLabelDanger,
+const chipActiveLabels: Record<ChipTone, object> = {
+  neutral: { color: colors.onAccent, fontWeight: '600' },
+  warning: { color: colors.warningText, fontWeight: '600' },
+  danger: { color: colors.danger, fontWeight: '600' },
+};
+
+const chipCountStyles: Record<ChipTone, object> = {
+  neutral: { backgroundColor: colors.neutralSoft },
+  warning: { backgroundColor: colors.warningSoft },
+  danger: { backgroundColor: colors.dangerSoft },
+};
+
+const chipCountLabels: Record<ChipTone, object> = {
+  neutral: { color: colors.textMuted },
+  warning: { color: colors.warningText },
+  danger: { color: colors.danger },
 };

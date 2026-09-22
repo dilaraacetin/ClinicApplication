@@ -8,19 +8,25 @@ import {
   Button,
   Card,
   ErrorState,
+  Icon,
+  RoomTag,
   Screen,
   SkeletonList,
 } from '@/components';
+import type { IconName } from '@/components/icon';
 import { TextField } from '@/components/text-field';
 import { useSession } from '@/features/auth/session';
 import {
   groupByFloor,
   useCreateFloor,
   useCreateRoom,
+  useRenameFloor,
   useRooms,
+  useUpdateRoom,
   type Floor,
+  type Room,
 } from '@/features/clinic/api';
-import { useTeamOverview } from '@/features/team/api';
+import { usePendingOvertimeCount } from '@/features/team/api';
 import { env } from '@/lib/env';
 import { roleLabels, roomTypeLabels } from '@/lib/labels';
 import { colors, radius, spacing, tabBarHeight, typography } from '@/lib/theme';
@@ -29,12 +35,10 @@ export default function SettingsScreen() {
   const router = useRouter();
   const { profile, role, isAdmin, signOut } = useSession();
   const rooms = useRooms();
-  const team = useTeamOverview(new Date());
-
-  const pendingApprovals = (team.data ?? []).reduce(
-    (sum, member) => sum + (member.pendingOvertimeMinutes > 0 ? 1 : 0),
-    0,
-  );
+  // Same source as the panel tile, so both badges show the same number. The
+  // previous count was "therapists with pending overtime", which disagreed with
+  // the panel's count of pending records.
+  const pendingApprovals = usePendingOvertimeCount();
 
   return (
     <Screen bottomInset={tabBarHeight}>
@@ -70,17 +74,25 @@ export default function SettingsScreen() {
         <Text style={styles.sectionTitle}>YÖNETİCİ MENÜSÜ</Text>
         <Card>
           <MenuRow
+            icon="team"
             label="Ekip ve mesai"
-            badge={pendingApprovals > 0 ? String(pendingApprovals) : undefined}
+            badge={pendingApprovals.data ? `${pendingApprovals.data} ekstra` : undefined}
             onPress={() => router.push('/team')}
           />
           <MenuRow
+            icon="clock"
             label="Çalışma planları"
             onPress={() => router.push('/(tabs)/settings/schedules')}
           />
-          <MenuRow label="Roller ve erişim" onPress={() => router.push('/(tabs)/settings/roles')} />
           <MenuRow
-            label="Paket tanımları"
+            icon="lock"
+            label="Roller ve erişim"
+            detail="Terapist: yalnızca kendi programı ve hastaları"
+            onPress={() => router.push('/(tabs)/settings/roles')}
+          />
+          <MenuRow
+            icon="package"
+            label="Paket ve fiyat tanımları"
             onPress={() => router.push('/(tabs)/settings/packages')}
             last
           />
@@ -165,8 +177,11 @@ function FloorList({ floors, canEdit }: Readonly<{ floors: Floor[]; canEdit: boo
 function FloorCard({ floor, canEdit }: Readonly<{ floor: Floor; canEdit: boolean }>) {
   const { profile } = useSession();
   const createRoom = useCreateRoom();
+  const renameFloor = useRenameFloor();
   const [addingRoom, setAddingRoom] = useState(false);
   const [roomName, setRoomName] = useState('');
+  const [renamingFloor, setRenamingFloor] = useState(false);
+  const [floorName, setFloorName] = useState(floor.name);
 
   const nextRoomNo =
     floor.rooms.length > 0 ? Math.max(...floor.rooms.map((room) => room.roomNo)) + 1 : 1;
@@ -174,21 +189,56 @@ function FloorCard({ floor, canEdit }: Readonly<{ floor: Floor; canEdit: boolean
   return (
     <Card>
       <View style={styles.floorHeader}>
-        <Text style={styles.floorName}>
-          {floor.name} · {floor.rooms.length} salon
-        </Text>
+        {renamingFloor ? (
+          <View style={styles.inlineForm}>
+            <TextField
+              label="Kat adı"
+              value={floorName}
+              onChangeText={setFloorName}
+              autoFocus
+              containerStyle={styles.inlineField}
+            />
+            <View style={styles.formActions}>
+              <Button
+                label="Kaydet"
+                onPress={() =>
+                  renameFloor.mutate(
+                    { id: floor.id, name: floorName },
+                    { onSuccess: () => setRenamingFloor(false) },
+                  )
+                }
+                disabled={floorName.trim().length === 0}
+                loading={renameFloor.isPending}
+                style={styles.formButton}
+              />
+              <Button
+                label="Vazgeç"
+                variant="ghost"
+                onPress={() => setRenamingFloor(false)}
+                style={styles.formButton}
+              />
+            </View>
+          </View>
+        ) : (
+          <View style={styles.floorTitleRow}>
+            <Text style={styles.floorName}>
+              {floor.name} <Text style={styles.floorCount}>{floor.rooms.length} salon</Text>
+            </Text>
+            {canEdit ? (
+              <EditButton
+                label={`${floor.name} adını düzenle`}
+                onPress={() => {
+                  setFloorName(floor.name);
+                  setRenamingFloor(true);
+                }}
+              />
+            ) : null}
+          </View>
+        )}
       </View>
 
       {floor.rooms.map((room) => (
-        <View key={room.id} style={styles.roomRow}>
-          <Text style={styles.roomLabel}>{room.label}</Text>
-          <View style={styles.roomBody}>
-            <Text style={styles.roomName}>{room.roomName}</Text>
-            <Text style={styles.miniLabel}>
-              {roomTypeLabels[room.roomType] ?? room.roomType} · {room.capacity} hasta / seans
-            </Text>
-          </View>
-        </View>
+        <RoomRow key={room.id} room={room} canEdit={canEdit} />
       ))}
 
       {canEdit ? (
@@ -248,12 +298,117 @@ function FloorCard({ floor, canEdit }: Readonly<{ floor: Floor; canEdit: boolean
   );
 }
 
+/** A room shows its label, name and type; an admin can rename it or change its capacity. */
+function RoomRow({ room, canEdit }: Readonly<{ room: Room; canEdit: boolean }>) {
+  const updateRoom = useUpdateRoom();
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(room.roomName);
+  const [capacity, setCapacity] = useState(String(room.capacity));
+
+  const parsedCapacity = Number(capacity);
+  const isValid = name.trim().length > 0 && Number.isInteger(parsedCapacity) && parsedCapacity > 0;
+
+  if (editing) {
+    return (
+      <View style={styles.roomForm}>
+        <TextField label="Salon adı" value={name} onChangeText={setName} autoFocus />
+        <TextField
+          label="Kapasite (hasta / seans)"
+          value={capacity}
+          onChangeText={setCapacity}
+          keyboardType="number-pad"
+        />
+        <View style={styles.typeRow}>
+          {(['reformer', 'fizyoterapi'] as const).map((type) => {
+            const selected = room.roomType === type;
+            return (
+              <Pressable
+                key={type}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => updateRoom.mutate({ id: room.id, roomType: type })}
+                style={[styles.typeChip, selected && styles.typeChipSelected]}
+              >
+                <Text style={[styles.typeLabel, selected && styles.typeLabelSelected]}>
+                  {roomTypeLabels[type]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {updateRoom.isError ? <Text style={styles.error}>{updateRoom.error.message}</Text> : null}
+
+        <View style={styles.formActions}>
+          <Button
+            label="Kaydet"
+            onPress={() =>
+              updateRoom.mutate(
+                { id: room.id, name, capacity: parsedCapacity },
+                { onSuccess: () => setEditing(false) },
+              )
+            }
+            disabled={!isValid}
+            loading={updateRoom.isPending}
+            style={styles.formButton}
+          />
+          <Button
+            label="Vazgeç"
+            variant="ghost"
+            onPress={() => setEditing(false)}
+            style={styles.formButton}
+          />
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.roomRow}>
+      <RoomTag label={room.label} size="sm" />
+      <View style={styles.roomBody}>
+        <Text style={styles.roomName}>{room.roomName}</Text>
+        <Text style={styles.miniLabel}>
+          {roomTypeLabels[room.roomType] ?? room.roomType} · {room.capacity} hasta / seans
+        </Text>
+      </View>
+      {canEdit ? (
+        <EditButton label={`${room.roomName} düzenle`} onPress={() => setEditing(true)} />
+      ) : null}
+    </View>
+  );
+}
+
+function EditButton({ label, onPress }: Readonly<{ label: string; onPress: () => void }>) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      hitSlop={8}
+      style={styles.editButton}
+    >
+      <Icon name="pencil" size={16} color={colors.primary} />
+    </Pressable>
+  );
+}
+
 function MenuRow({
+  icon,
   label,
+  detail,
   onPress,
   badge,
   last = false,
-}: Readonly<{ label: string; onPress: () => void; badge?: string; last?: boolean }>) {
+}: Readonly<{
+  icon: IconName;
+  label: string;
+  /** Second line spelling out what the row governs. */
+  detail?: string;
+  onPress: () => void;
+  badge?: string;
+  last?: boolean;
+}>) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -261,9 +416,19 @@ function MenuRow({
       onPress={onPress}
       style={[styles.menuRow, !last && styles.menuRowDivider]}
     >
-      <Text style={styles.menuLabel}>{label}</Text>
+      <View style={styles.menuIcon}>
+        <Icon name={icon} size={18} color={colors.primary} />
+      </View>
+      <View style={styles.menuText}>
+        <Text style={styles.menuLabel}>{label}</Text>
+        {detail ? (
+          <Text style={styles.menuDetail} numberOfLines={2}>
+            {detail}
+          </Text>
+        ) : null}
+      </View>
       {badge ? <Badge label={badge} variant="warning" /> : null}
-      <Text style={styles.chevron}>›</Text>
+      <Icon name="chevron" size={18} color={colors.textMuted} />
     </Pressable>
   );
 }
@@ -294,7 +459,6 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
   },
-  roomLabel: { ...typography.label, color: colors.primary, width: 48 },
   roomBody: { flex: 1, gap: 2 },
   roomName: { ...typography.bodyStrong, color: colors.text },
   miniLabel: { ...typography.label, color: colors.textMuted, fontWeight: '400' },
@@ -319,6 +483,36 @@ const styles = StyleSheet.create({
   },
   addFloorLabel: { ...typography.bodyStrong, color: colors.primary },
 
+  editButton: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  floorTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  floorCount: { ...typography.caption, color: colors.textMuted, fontWeight: '400' },
+  inlineForm: { gap: spacing.md },
+  inlineField: { flex: 1 },
+  typeRow: { flexDirection: 'row', gap: spacing.xs },
+  typeChip: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+    backgroundColor: colors.neutralSoft,
+  },
+  typeChipSelected: { backgroundColor: colors.primarySoft },
+  typeLabel: { ...typography.caption, color: colors.textMuted },
+  typeLabelSelected: { color: colors.primary, fontWeight: '600' },
+  error: { ...typography.caption, color: colors.danger },
   formActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
   formButton: { flex: 1 },
 
@@ -332,7 +526,17 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
-  menuLabel: { ...typography.body, color: colors.text, flex: 1 },
+  menuIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.md,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuText: { flex: 1, gap: 2 },
+  menuLabel: { ...typography.body, color: colors.text },
+  menuDetail: { ...typography.label, color: colors.textMuted, fontWeight: '400' },
   chevron: { fontSize: 22, lineHeight: 26, color: colors.textMuted },
 
   version: { ...typography.label, color: colors.textMuted, textAlign: 'center', fontWeight: '400' },

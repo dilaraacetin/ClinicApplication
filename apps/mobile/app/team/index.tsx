@@ -8,6 +8,7 @@ import {
   Card,
   EmptyState,
   ErrorState,
+  RoomTag,
   Screen,
   SkeletonList,
   StatCard,
@@ -153,33 +154,62 @@ function TherapistCard({ member, onPress }: Readonly<{ member: TeamMember; onPre
   );
 }
 
-/** Three states: in session, between sessions, or not started yet. */
+/**
+ * Four states, in the order the design shows them: in session, between
+ * sessions, shift not started yet, and nothing left today.
+ */
 function LiveStatus({ member }: Readonly<{ member: TeamMember }>) {
   if (member.currentPatientName) {
     return (
-      <View style={styles.statusRow}>
-        <Text style={styles.statusActive}>● Şu an seansta · {member.currentPatientName}</Text>
-        {member.currentRoomLabel ? (
-          <Text style={styles.roomLabel}>{member.currentRoomLabel}</Text>
-        ) : null}
-      </View>
+      <StatusRow
+        tone="active"
+        label={`Şu an seansta · ${member.currentPatientName}`}
+        room={member.currentRoomLabel}
+      />
     );
   }
 
   if (member.nextStartsAt) {
     return (
-      <View style={styles.statusRow}>
-        <Text style={styles.statusIdle}>○ Arada · sonraki {formatTime(member.nextStartsAt)}</Text>
-        {member.nextRoomLabel ? <Text style={styles.roomLabel}>{member.nextRoomLabel}</Text> : null}
-      </View>
+      <StatusRow
+        tone="idle"
+        label={`Arada · sonraki ${formatTime(member.nextStartsAt)}`}
+        room={member.nextRoomLabel}
+      />
     );
   }
 
+  // A part-timer whose shift has not begun is not the same as one who is done
+  // for the day, and the card should not say the wrong one.
+  if (member.shiftStartsAt && isBeforeShift(member.shiftStartsAt)) {
+    return <StatusRow tone="pending" label={`Mesai ${member.shiftStartsAt}'da başlıyor`} />;
+  }
+
+  return <StatusRow tone="idle" label="Bugün planlı seans kalmadı" />;
+}
+
+function StatusRow({
+  tone,
+  label,
+  room,
+}: Readonly<{ tone: 'active' | 'idle' | 'pending'; label: string; room?: string | null }>) {
   return (
     <View style={styles.statusRow}>
-      <Text style={styles.statusIdle}>○ Bugün planlı seans kalmadı</Text>
+      <View style={styles.statusLeft}>
+        <View style={[styles.statusDot, statusDots[tone]]} />
+        <Text style={[styles.statusText, statusTextStyles[tone]]} numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
+      {room ? <RoomTag label={room} size="sm" /> : null}
     </View>
   );
+}
+
+function isBeforeShift(shiftStartsAt: string): boolean {
+  const [hours, minutes] = shiftStartsAt.split(':').map(Number);
+  const now = new Date();
+  return now.getHours() * 60 + now.getMinutes() < (hours ?? 0) * 60 + (minutes ?? 0);
 }
 
 const styles = StyleSheet.create({
@@ -208,9 +238,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginTop: spacing.md,
   },
-  statusActive: { ...typography.caption, color: colors.primary, flexShrink: 1 },
-  statusIdle: { ...typography.caption, color: colors.textMuted, flexShrink: 1 },
-  roomLabel: { ...typography.label, color: colors.primary },
+  statusLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
+  statusDot: { width: 7, height: 7, borderRadius: radius.pill },
+  statusText: { ...typography.caption, flexShrink: 1 },
 
   miniStats: {
     flexDirection: 'row',
@@ -225,3 +255,15 @@ const styles = StyleSheet.create({
   miniLabel: { ...typography.label, color: colors.textMuted, fontWeight: '400' },
   roomTagSpacer: { borderRadius: radius.sm },
 });
+
+const statusDots: Record<'active' | 'idle' | 'pending', object> = {
+  active: { backgroundColor: colors.primary },
+  idle: { backgroundColor: colors.border },
+  pending: { backgroundColor: colors.textMuted },
+};
+
+const statusTextStyles: Record<'active' | 'idle' | 'pending', object> = {
+  active: { color: colors.primary },
+  idle: { color: colors.textMuted },
+  pending: { color: colors.textMuted },
+};

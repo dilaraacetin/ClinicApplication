@@ -8,6 +8,7 @@ import {
   Card,
   EmptyState,
   ErrorState,
+  RoomTag,
   Screen,
   SkeletonList,
 } from '@/components';
@@ -100,7 +101,7 @@ export default function PatientDetailScreen() {
             </View>
           </View>
 
-          <View style={styles.miniCard}>
+          <View style={[styles.miniCard, data.balanceDue > 0 && styles.miniCardDue]}>
             <Text style={styles.miniLabel}>Bakiye</Text>
             <Text style={[styles.miniValue, data.balanceDue > 0 && styles.miniValueDue]}>
               {data.balanceDue > 0 ? formatDebt(data.balanceDue) : formatCurrency(0)}
@@ -208,7 +209,7 @@ function NoteCard({
         </Text>
         <View style={styles.noteHeaderEnd}>
           {note.status === 'draft' ? <Badge label="Taslak" variant="warning" /> : null}
-          {note.roomLabel ? <Text style={styles.roomLabel}>{note.roomLabel}</Text> : null}
+          {note.roomLabel ? <RoomTag label={note.roomLabel} size="sm" /> : null}
         </View>
       </View>
 
@@ -413,6 +414,7 @@ const styles = StyleSheet.create({
   },
   miniLabel: { ...typography.caption, color: colors.textMuted },
   miniValue: { ...typography.h3, color: colors.text },
+  miniCardDue: { backgroundColor: colors.dangerSoft },
   miniValueDue: { color: colors.danger },
   miniHint: { ...typography.label, color: colors.textMuted, fontWeight: '400' },
   progressTrack: {
@@ -439,7 +441,6 @@ const styles = StyleSheet.create({
   noteHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   noteHeaderEnd: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   noteTitle: { ...typography.bodyStrong, color: colors.text, flexShrink: 1 },
-  roomLabel: { ...typography.label, color: colors.primary },
   noteField: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
   noteLetter: {
     width: 20,

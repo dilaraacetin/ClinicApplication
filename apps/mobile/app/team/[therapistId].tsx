@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Avatar,
@@ -8,6 +8,7 @@ import {
   Card,
   EmptyState,
   ErrorState,
+  RoomTag,
   Screen,
   SkeletonList,
 } from '@/components';
@@ -23,9 +24,9 @@ import {
   type OvertimeRecord,
 } from '@/features/team/api';
 import { WeekChart } from '@/features/team/week-chart';
-import { formatDate, formatDuration, formatTime } from '@/lib/format';
+import { formatDate, formatDuration, formatTime, formatWeekday } from '@/lib/format';
 import { appointmentStatusLabels } from '@/lib/labels';
-import { colors, radius, spacing, typography } from '@/lib/theme';
+import { colors, minTouchTarget, spacing, typography } from '@/lib/theme';
 
 export default function TherapistDetailScreen() {
   const router = useRouter();
@@ -40,7 +41,25 @@ export default function TherapistDetailScreen() {
   const patients = useTherapistPatients(id);
   const appointments = useDayAppointments(today);
 
+  const [showWeek, setShowWeek] = useState(false);
+
   const member = (team.data ?? []).find((item) => item.therapistId === id);
+  const weekSessionCount = (week.data ?? []).reduce((sum, day) => sum + day.sessionCount, 0);
+
+  // The list screen guards the same way. RLS already limits what comes back,
+  // but a deep link should not drop a non-admin into an empty admin shell
+  // (docs/02-MOBILE.md § 2).
+  if (!isAdmin) {
+    return (
+      <Screen>
+        <ScreenHeader title="Terapist" />
+        <EmptyState
+          title="Bu bölüm yöneticiye açık"
+          description="Terapist detayını yalnızca klinik yöneticisi görüntüleyebilir."
+        />
+      </Screen>
+    );
+  }
 
   if (team.isPending || week.isPending) {
     return (
@@ -160,37 +179,74 @@ export default function TherapistDetailScreen() {
                   {appointmentStatusLabels[appointment.status] ?? appointment.status}
                 </Text>
               </View>
-              <Text style={styles.roomLabel}>{appointment.roomLabel}</Text>
+              <RoomTag label={appointment.roomLabel} size="sm" />
             </View>
           ))
         )}
+
+        {/* There is no week-sessions screen in the spec, so the link opens the
+            per-day breakdown that get_therapist_week already returns rather
+            than navigating somewhere that does not exist. */}
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setShowWeek((value) => !value)}
+          style={styles.weekLink}
+        >
+          <Text style={styles.link}>
+            Haftanın tüm seansları ({weekSessionCount}) {showWeek ? '˄' : '˅'}
+          </Text>
+        </Pressable>
+
+        {showWeek
+          ? (week.data ?? []).map((day) => (
+              <View key={day.day} style={styles.sessionRow}>
+                <Text style={styles.sessionTime}>{formatWeekday(day.day)}</Text>
+                <View style={styles.sessionBody}>
+                  <Text style={styles.miniLabel}>
+                    {day.sessionCount > 0 ? `${day.sessionCount} seans` : 'Seans yok'}
+                  </Text>
+                </View>
+              </View>
+            ))
+          : null}
       </Card>
 
       {/* Patients */}
       <Card>
-        <Text style={styles.cardTitle}>Çalıştığı hastalar</Text>
+        <View style={styles.cardHeader}>
+          <Text style={styles.cardTitle}>Çalıştığı hastalar</Text>
+          <Text style={styles.meta}>{(patients.data ?? []).length} aktif</Text>
+        </View>
+
         {patients.isPending ? (
           <SkeletonList rows={3} rowHeight={40} />
         ) : (patients.data ?? []).length === 0 ? (
           <Text style={styles.meta}>Bu terapiste atanmış hasta yok.</Text>
         ) : (
           (patients.data ?? []).map((patient) => (
-            <View key={patient.id} style={styles.patientRow}>
-              <Avatar name={patient.full_name} size={32} />
+            <Pressable
+              key={patient.id}
+              accessibilityRole="button"
+              accessibilityLabel={patient.fullName}
+              onPress={() => router.push(`/(tabs)/patients/${patient.id}`)}
+              style={styles.patientRow}
+            >
+              <Avatar name={patient.fullName} size={32} />
               <View style={styles.patientBody}>
                 <Text style={styles.sessionName} numberOfLines={1}>
-                  {patient.full_name}
+                  {patient.fullName}
                 </Text>
                 <Text style={styles.miniLabel} numberOfLines={1}>
                   {patient.diagnosis ?? 'Tanı girilmemiş'}
                 </Text>
               </View>
-              <Button
-                label="Aç"
-                variant="ghost"
-                onPress={() => router.push(`/(tabs)/patients/${patient.id}`)}
-              />
-            </View>
+              {patient.totalSessions > 0 ? (
+                <Badge
+                  label={`${patient.usedSessions}/${patient.totalSessions}`}
+                  variant={patient.remainingSessions <= 2 ? 'warning' : 'success'}
+                />
+              ) : null}
+            </Pressable>
           ))
         )}
       </Card>
@@ -262,6 +318,8 @@ function OvertimeRow({
 }
 
 const styles = StyleSheet.create({
+  weekLink: { marginTop: spacing.md, minHeight: minTouchTarget, justifyContent: 'center' },
+  link: { ...typography.caption, color: colors.primary },
   profileRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   profileText: { flex: 1, gap: 2 },
   name: { ...typography.h3, color: colors.text },
@@ -312,7 +370,6 @@ const styles = StyleSheet.create({
   sessionTime: { ...typography.bodyStrong, color: colors.text, width: 48 },
   sessionBody: { flex: 1, gap: 2 },
   sessionName: { ...typography.bodyStrong, color: colors.text },
-  roomLabel: { ...typography.label, color: colors.primary },
 
   patientRow: {
     flexDirection: 'row',
@@ -321,5 +378,4 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
   },
   patientBody: { flex: 1, gap: 2 },
-  spacer: { borderRadius: radius.sm },
 });

@@ -27,6 +27,7 @@ export default function RootLayout() {
                 <Stack.Screen name="day-summary" />
                 <Stack.Screen name="appointment/new" options={{ presentation: 'modal' }} />
                 <Stack.Screen name="session-note/[appointmentId]" />
+                <Stack.Screen name="reports" />
                 <Stack.Screen name="team/index" />
                 <Stack.Screen name="team/[therapistId]" />
               </Stack>
