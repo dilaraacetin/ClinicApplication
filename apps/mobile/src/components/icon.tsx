@@ -6,7 +6,15 @@
  * Every icon keeps the same 1.8 stroke so they sit together at one weight.
  */
 import Svg, { Circle, Path } from 'react-native-svg';
-import type { ColorValue } from 'react-native';
+/**
+ * A colour string, not React Native's ColorValue.
+ *
+ * ColorValue also admits null and an opaque platform integer, neither of which
+ * react-native-svg's stroke accepts. Every icon in the app is given a hex
+ * string from the theme, so the prop says that rather than each <Path> having
+ * to narrow it.
+ */
+type IconColor = string;
 
 export type IconName =
   | 'panel'
@@ -44,7 +52,7 @@ export type IconName =
 type IconProps = {
   name: IconName;
   size?: number;
-  color: ColorValue;
+  color: IconColor;
 };
 
 const paths: Record<IconName, string[]> = {

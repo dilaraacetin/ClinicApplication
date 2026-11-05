@@ -1,4 +1,4 @@
-import { forwardRef, type ReactNode } from 'react';
+import { forwardRef, type ComponentRef, type ReactNode } from 'react';
 import {
   StyleSheet,
   Text,
@@ -23,46 +23,50 @@ type TextFieldProps = TextInputProps & {
   trailing?: ReactNode;
 };
 
-export const TextField = forwardRef<TextInput, TextFieldProps>(function TextField(
-  { label, hint, error, containerStyle, style, multiline, leadingIcon, trailing, ...rest },
-  ref,
-) {
-  const decorated = Boolean(leadingIcon || trailing);
+// RN 0.88 separated TextInput's component type from its instance type;
+// ComponentRef picks the instance, which is what a ref actually holds.
+export const TextField = forwardRef<ComponentRef<typeof TextInput>, TextFieldProps>(
+  function TextField(
+    { label, hint, error, containerStyle, style, multiline, leadingIcon, trailing, ...rest },
+    ref,
+  ) {
+    const decorated = Boolean(leadingIcon || trailing);
 
-  const input = (
-    <TextInput
-      ref={ref}
-      multiline={multiline}
-      placeholderTextColor={colors.textMuted}
-      style={[
-        // With decorations the frame moves to the row, so the input itself
-        // must not draw a second border inside it.
-        decorated ? styles.bareInput : styles.input,
-        multiline && styles.multiline,
-        !decorated && Boolean(error) && styles.inputError,
-        style,
-      ]}
-      {...rest}
-    />
-  );
+    const input = (
+      <TextInput
+        ref={ref}
+        multiline={multiline}
+        placeholderTextColor={colors.textMuted}
+        style={[
+          // With decorations the frame moves to the row, so the input itself
+          // must not draw a second border inside it.
+          decorated ? styles.bareInput : styles.input,
+          multiline && styles.multiline,
+          !decorated && Boolean(error) && styles.inputError,
+          style,
+        ]}
+        {...rest}
+      />
+    );
 
-  return (
-    <View style={[styles.container, containerStyle]}>
-      {label ? <Text style={styles.label}>{label}</Text> : null}
-      {hint ? <Text style={styles.hint}>{hint}</Text> : null}
-      {decorated ? (
-        <View style={[styles.row, Boolean(error) && styles.inputError]}>
-          {leadingIcon ? <Icon name={leadingIcon} size={18} color={colors.textMuted} /> : null}
-          {input}
-          {trailing}
-        </View>
-      ) : (
-        input
-      )}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-    </View>
-  );
-});
+    return (
+      <View style={[styles.container, containerStyle]}>
+        {label ? <Text style={styles.label}>{label}</Text> : null}
+        {hint ? <Text style={styles.hint}>{hint}</Text> : null}
+        {decorated ? (
+          <View style={[styles.row, Boolean(error) && styles.inputError]}>
+            {leadingIcon ? <Icon name={leadingIcon} size={18} color={colors.textMuted} /> : null}
+            {input}
+            {trailing}
+          </View>
+        ) : (
+          input
+        )}
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+      </View>
+    );
+  },
+);
 
 const styles = StyleSheet.create({
   container: {

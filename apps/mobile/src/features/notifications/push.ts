@@ -12,6 +12,9 @@
  */
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
+// Named rather than through the namespace: expo-notifications re-exports this
+// via `export *`, which eslint's namespace rule cannot follow.
+import { AndroidImportance } from 'expo-notifications';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { secureStorage } from '@/lib/secure-storage';
@@ -80,7 +83,7 @@ export async function registerForPush(): Promise<boolean> {
     // Android needs a channel before anything is delivered.
     await Notifications.setNotificationChannelAsync('default', {
       name: 'KlinikApp',
-      importance: Notifications.AndroidImportance.DEFAULT,
+      importance: AndroidImportance.DEFAULT,
       lightColor: '#2A9D8F',
     });
   }
