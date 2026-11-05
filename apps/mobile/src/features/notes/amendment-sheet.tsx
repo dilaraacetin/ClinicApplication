@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Button } from '@/components';
+import { StyleSheet, Text, View } from 'react-native';
+import { BottomSheet, Button } from '@/components';
 import { TextField } from '@/components/text-field';
 import { useAddAmendment, type SessionNote } from './api';
 import { useSession } from '@/features/auth/session';
-import { colors, radius, spacing, typography } from '@/lib/theme';
+import { colors, spacing, typography } from '@/lib/theme';
 
 type Props = {
   patientId: string;
@@ -29,78 +29,59 @@ export function AmendmentSheet({ patientId, target, onClose }: Props) {
     onClose();
   }
 
-  if (!target) return null;
-
   const isValid = content.trim().length > 0;
 
   function submit() {
     if (!isValid || !profile || !target) return;
     addAmendment.mutate(
-      {
-        clinicId: profile.clinic_id,
-        sessionNoteId: target.id,
-        authorId: profile.id,
-        content,
-      },
+      { clinicId: profile.clinic_id, sessionNoteId: target.id, authorId: profile.id, content },
       { onSuccess: close },
     );
   }
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={close}>
-      <Pressable style={styles.backdrop} onPress={close} accessibilityLabel="Kapat" />
-
-      <View style={styles.sheet}>
-        <Text style={styles.title}>Düzeltme ekle</Text>
-        <Text style={styles.hint}>
-          Kaydedilmiş not değiştirilmez. Yazdığınız düzeltme, notun altına adınız ve tarihle
-          birlikte eklenir.
-        </Text>
-
-        <TextField
-          label="Düzeltme"
-          value={content}
-          onChangeText={setContent}
-          placeholder="Neyin düzeltildiğini ve gerekçesini yazın"
-          multiline
-          numberOfLines={4}
-        />
-
-        {addAmendment.isError ? (
-          <Text style={styles.error}>Düzeltme kaydedilemedi. Tekrar deneyin.</Text>
-        ) : null}
-
+    <BottomSheet
+      visible={target !== null}
+      onClose={close}
+      title="Düzeltme ekle"
+      subtitle={target ? `Seans notu · ${target.authorName}` : undefined}
+      footer={
         <View style={styles.actions}>
-          <Button label="Vazgeç" variant="secondary" onPress={close} />
+          <Button label="Vazgeç" variant="secondary" onPress={close} style={styles.action} />
           <Button
             label="Kaydet"
             onPress={submit}
             disabled={!isValid}
             loading={addAmendment.isPending}
+            style={styles.action}
           />
         </View>
-      </View>
-    </Modal>
+      }
+    >
+      <Text style={styles.hint}>
+        Kaydedilmiş not değiştirilmez. Yazdığınız düzeltme, notun altına adınız ve tarihle birlikte
+        eklenir.
+      </Text>
+
+      <TextField
+        label="Düzeltme"
+        value={content}
+        onChangeText={setContent}
+        placeholder="Neyin düzeltildiğini ve gerekçesini yazın"
+        multiline
+        numberOfLines={4}
+      />
+
+      {addAmendment.isError ? (
+        <Text style={styles.error}>Düzeltme kaydedilemedi. Tekrar deneyin.</Text>
+      ) : null}
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: '#2B2B2855' },
-  sheet: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    padding: spacing.xl,
-    paddingBottom: spacing.xxxl,
-    gap: spacing.md,
-  },
-  title: { ...typography.h2, color: colors.text },
   hint: { ...typography.caption, color: colors.textMuted },
   error: { ...typography.caption, color: colors.danger },
-  actions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: spacing.md,
-    marginTop: spacing.sm,
-  },
+  actions: { flexDirection: 'row', gap: spacing.md },
+  action: { flex: 1 },
 });

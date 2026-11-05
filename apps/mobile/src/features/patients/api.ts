@@ -13,9 +13,17 @@ export type PatientListItem = {
   balanceDue: number;
 };
 
+export type Gender = 'female' | 'male' | 'other';
+
 export type PatientDetail = PatientListItem & {
   phone: string | null;
   birthDate: string | null;
+  gender: Gender | null;
+  /** The patient asked not to be texted; reminders skip them. */
+  smsOptOut: boolean;
+  /** `2026-0184` — the clinic-issued number the printed report carries. */
+  patientNo: string;
+  registeredAt: string;
   therapistId: string | null;
   usedSessions: number;
   initialAssessment: Record<string, unknown> | null;
@@ -29,6 +37,10 @@ type PatientRow = {
   diagnosis: string | null;
   primary_therapist_id: string | null;
   initial_assessment: unknown;
+  gender: Gender | null;
+  sms_opt_out: boolean;
+  patient_number: number;
+  created_at: string;
   therapist: { id: string; full_name: string } | null;
 };
 
@@ -42,8 +54,18 @@ type BalanceRow = {
 
 const PATIENT_SELECT = `
   id, full_name, phone, birth_date, diagnosis, primary_therapist_id, initial_assessment,
+  gender, sms_opt_out, patient_number, created_at,
   therapist:profiles ( id, full_name )
 `;
+
+/**
+ * `2026-0184` — the registration year plus the clinic-issued number. The
+ * database has the same function, but the number is printed beside data the
+ * client already holds, so it is composed here rather than asked for again.
+ */
+function displayPatientNo(row: Pick<PatientRow, 'created_at' | 'patient_number'>): string {
+  return `${new Date(row.created_at).getFullYear()}-${String(row.patient_number).padStart(4, '0')}`;
+}
 
 /**
  * Balances live in a view, which PostgREST cannot embed through a foreign key,
@@ -123,6 +145,10 @@ export function usePatient(id: string) {
         fullName: row.full_name,
         phone: row.phone,
         birthDate: row.birth_date,
+        gender: row.gender,
+        smsOptOut: row.sms_opt_out,
+        patientNo: displayPatientNo(row),
+        registeredAt: row.created_at,
         diagnosis: row.diagnosis,
         therapistId: row.therapist?.id ?? row.primary_therapist_id,
         therapistName: row.therapist?.full_name ?? null,
@@ -157,12 +183,44 @@ export function useLogPatientAccess(patientId: string) {
   });
 }
 
+/**
+ * Records "please do not text me".
+ *
+ * Not a clinical field, so the column-restriction trigger leaves it open to
+ * every role that can edit a patient — deliberately: the person who hears the
+ * request is as likely to be the therapist mid-session as the receptionist.
+ */
+export function useSetSmsOptOut(patientId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (optOut: boolean) => {
+      const { data, error } = await supabase
+        .from('patients')
+        .update({ sms_opt_out: optOut })
+        .eq('id', patientId)
+        .select('id');
+
+      if (error) throw error;
+      // RLS filters rather than raising, so a refused update looks like success
+      // until the row count is checked.
+      if (!data || data.length === 0) {
+        throw new Error('Tercih kaydedilemedi: bu değişiklik için yetkiniz yok.');
+      }
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.patient(patientId) });
+    },
+  });
+}
+
 export type NewPatient = {
   clinicId: string;
   fullName: string;
   phone: string | null;
   diagnosis: string | null;
   primaryTherapistId: string | null;
+  gender: Gender | null;
 };
 
 export function useCreatePatient() {
@@ -178,6 +236,7 @@ export function useCreatePatient() {
           phone: input.phone,
           diagnosis: input.diagnosis,
           primary_therapist_id: input.primaryTherapistId,
+          gender: input.gender,
         })
         .select('id')
         .single();

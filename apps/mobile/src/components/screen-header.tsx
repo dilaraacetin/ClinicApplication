@@ -14,6 +14,12 @@ type ScreenHeaderProps = {
   variant?: 'back' | 'close';
   /** Centres the title between the two round buttons, as the modals do. */
   centered?: boolean;
+  /**
+   * Puts the subtitle under the title rather than above it. Above is the house
+   * default — a date or a week range leading into the screen name — but a
+   * subtitle that describes the screen reads after it.
+   */
+  subtitleBelow?: boolean;
 };
 
 export function ScreenHeader({
@@ -23,6 +29,7 @@ export function ScreenHeader({
   showBack = true,
   variant = 'back',
   centered = false,
+  subtitleBelow = false,
 }: ScreenHeaderProps) {
   const router = useRouter();
   const canGoBack = showBack && router.canGoBack();
@@ -42,7 +49,7 @@ export function ScreenHeader({
       ) : null}
 
       <View style={[styles.titles, centered && styles.titlesCentered]}>
-        {subtitle ? (
+        {subtitle && !subtitleBelow ? (
           <Text style={[styles.subtitle, centered && styles.centeredText]} numberOfLines={1}>
             {subtitle}
           </Text>
@@ -50,6 +57,11 @@ export function ScreenHeader({
         <Text style={[styles.title, centered && styles.centeredTitle]} numberOfLines={1}>
           {title}
         </Text>
+        {subtitle && subtitleBelow ? (
+          <Text style={[styles.subtitle, centered && styles.centeredText]} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        ) : null}
       </View>
 
       {right ?? (centered && canGoBack ? <View style={styles.circleSpacer} /> : null)}

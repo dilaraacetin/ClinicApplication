@@ -72,17 +72,45 @@ printed by `npm run db:start` into `apps/mobile/.env`.
 ```bash
 npm install -g eas-cli && eas login
 
-eas build --profile preview    --platform all   # internal testers
+eas build --profile pilot      --platform all   # clinic pilot, APK + ad-hoc iOS
 eas build --profile production --platform all   # store builds
 eas submit --profile production --platform ios     # TestFlight
 eas submit --profile production --platform android # Play internal testing
 ```
 
-`apps/mobile/eas.json` holds the profiles. The Supabase URL and anon key are
-build-time values per profile; fill them in, or move them to EAS Secrets if you
-would rather they were not in the repo. `appVersionSource: remote` means EAS
+`apps/mobile/eas.json` holds the profiles. `appVersionSource: remote` means EAS
 owns the build numbers, so `autoIncrement` on the production profile is enough
 — no version bumps by hand.
+
+### Where the anon key lives
+
+Not in `eas.json`. That file is committed, and a key written into it is a key
+in the repository — true even though the anon key is published in the bundle
+anyway and is powerless without RLS behind it. Only the Supabase URL is kept
+there, because knowing which backend a build points at is worth seeing in a
+review.
+
+The key comes from EAS instead, once per profile:
+
+```bash
+eas env:create --environment preview    --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value "<pilot anon key>"
+eas env:create --environment production --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value "<production anon key>"
+```
+
+(`eas secret:create` is the older command and still works.)
+
+**`EXPO_PUBLIC_` is not a naming convention.** Expo inlines every variable with
+that prefix into the bundle, which ships to every device. A service role key, an
+SMS provider password or an APNs signing key given that prefix would be
+published with the next build. Server-side secrets stay in
+`supabase/docker/.env`, which the edge functions read and the app never sees.
+
+### Before the first pilot build
+
+`eas init` has not been run: `app.json` carries no `extra.eas.projectId`, and
+without it neither `eas build` nor push notifications work. Registration fails
+quietly by design, so the notification centre keeps working and only the push
+is missing. The URLs in `eas.json` are still `*.klinik.example` placeholders.
 
 ## Status
 

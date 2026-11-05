@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { format } from 'date-fns';
@@ -17,21 +17,26 @@ import type { IconName } from '@/components/icon';
 import { liveStatus, useDayAppointments, type Appointment } from '@/features/appointments/api';
 import { useAppointmentsRealtime } from '@/features/appointments/use-realtime';
 import { useSession } from '@/features/auth/session';
-import { useRooms, groupByFloor, type Floor, type Room } from '@/features/clinic/api';
+import { useClinic, useRooms, groupByFloor, type Floor, type Room } from '@/features/clinic/api';
 import { useDaySummary } from '@/features/dashboard/api';
+import { SessionPickerSheet } from '@/features/notes/session-picker-sheet';
+import { NotificationBell } from '@/features/notifications/notification-bell';
+import { NotificationPermissionPrompt } from '@/features/notifications/permission-prompt';
 import { usePendingOvertimeCount } from '@/features/team/api';
 import { formatTime } from '@/lib/format';
 import { roleLabels } from '@/lib/labels';
-import { colors, radius, spacing, tabBarHeight, typography } from '@/lib/theme';
+import { colors, radius, spacing, typography } from '@/lib/theme';
 
 export default function PanelScreen() {
   const router = useRouter();
-  const { profile, role, isAdmin } = useSession();
+  const { profile, role } = useSession();
   const today = useMemo(() => new Date(), []);
+  const [pickingSession, setPickingSession] = useState(false);
 
   const appointments = useDayAppointments(today);
   const summary = useDaySummary(today);
   const rooms = useRooms();
+  const clinic = useClinic();
   // Admin-only figure; RLS returns 0 rows for everyone else.
   const pendingOvertime = usePendingOvertimeCount();
   // The live status card is only "live" if it hears about new bookings.
@@ -39,7 +44,7 @@ export default function PanelScreen() {
 
   if (appointments.isError) {
     return (
-      <Screen bottomInset={tabBarHeight}>
+      <Screen safeAreaBottom={false}>
         <ErrorState onRetry={() => void appointments.refetch()} />
       </Screen>
     );
@@ -48,12 +53,13 @@ export default function PanelScreen() {
   const list = appointments.data ?? [];
   const { current, next, inProgressCount } = liveStatus(list);
 
-  // The bell marks anything the clinic still owes attention to.
-  const hasAlerts =
-    (summary.data?.pendingPaymentPatients ?? 0) > 0 || (isAdmin && (pendingOvertime.data ?? 0) > 0);
+  // The bell now counts unread notifications and nothing else. What it used to
+  // mark — pending payments and unapproved overtime — is already badged on the
+  // "Ödeme al" and "Ekip & mesai" tiles below, and two differently-defined
+  // signals in one glyph told nobody anything.
 
   return (
-    <Screen bottomInset={tabBarHeight}>
+    <Screen safeAreaBottom={false}>
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.logo}>
@@ -62,7 +68,7 @@ export default function PanelScreen() {
 
         <View style={styles.headerText}>
           <Text style={styles.clinicLine} numberOfLines={1}>
-            Denge Fizyoterapi · {format(today, 'EEE, d MMMM', { locale: tr })}
+            {clinic.data?.name ?? 'Klinik'} · {format(today, 'EEE, d MMMM', { locale: tr })}
           </Text>
           <View style={styles.greetingRow}>
             <Text style={styles.greeting} numberOfLines={1}>
@@ -72,15 +78,7 @@ export default function PanelScreen() {
           </View>
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={hasAlerts ? 'Bildirimler, bekleyen iş var' : 'Bildirimler'}
-          onPress={() => router.push('/day-summary')}
-          style={styles.bell}
-        >
-          <Icon name="bell" size={20} color={colors.text} />
-          {hasAlerts ? <View style={styles.bellDot} /> : null}
-        </Pressable>
+        <NotificationBell />
       </View>
 
       {/* Live status */}
@@ -161,15 +159,27 @@ export default function PanelScreen() {
 
         {/* The common case is "I just finished this session, write it up", so
             this jumps straight to the session in progress and falls back to the
-            next one; with neither, the calendar is where you pick a session. */}
-        <Action
-          icon="note"
-          label="Seans notu"
-          onPress={() => {
-            const target = current[0] ?? next;
-            router.push(target ? `/session-note/${target.id}` : '/(tabs)/calendar');
-          }}
-        />
+            next one; with neither, the calendar is where you pick a session.
+            Reception cannot write notes at all (session_notes_insert), so the
+            tile is not offered to them rather than failing on save. */}
+        {role === 'receptionist' ? (
+          <View style={styles.action} />
+        ) : (
+          <Action
+            icon="note"
+            label="Seans notu"
+            onPress={() => {
+              // A therapist only ever sees their own appointments and cannot be
+              // double-booked, so this branch is the admin's clinic-wide view.
+              if (current.length > 1) {
+                setPickingSession(true);
+                return;
+              }
+              const target = current[0] ?? next;
+              router.push(target ? `/session-note/${target.id}` : '/(tabs)/calendar');
+            }}
+          />
+        )}
         <Action
           icon="userPlus"
           label="Yeni hasta"
@@ -201,6 +211,13 @@ export default function PanelScreen() {
           ))}
         </Card>
       )}
+
+      <SessionPickerSheet
+        visible={pickingSession}
+        onClose={() => setPickingSession(false)}
+        sessions={current}
+      />
+      <NotificationPermissionPrompt />
     </Screen>
   );
 }
@@ -318,6 +335,21 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
   },
+  bellBadge: {
+    position: 'absolute',
+    top: 6,
+    right: 5,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.bg,
+  },
+  bellBadgeLabel: { ...typography.label, color: colors.onAccent, fontSize: 10, lineHeight: 13 },
 
   liveTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   liveDot: { width: 7, height: 7, borderRadius: radius.pill, backgroundColor: colors.primary },

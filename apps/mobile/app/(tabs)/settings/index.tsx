@@ -16,6 +16,8 @@ import {
 import type { IconName } from '@/components/icon';
 import { TextField } from '@/components/text-field';
 import { useSession } from '@/features/auth/session';
+import { PinSheet } from '@/features/auth/pin-sheet';
+import { useEmployees } from '@/features/team/employees';
 import {
   groupByFloor,
   useCreateFloor,
@@ -29,7 +31,7 @@ import {
 import { usePendingOvertimeCount } from '@/features/team/api';
 import { env } from '@/lib/env';
 import { roleLabels, roomTypeLabels } from '@/lib/labels';
-import { colors, radius, spacing, tabBarHeight, typography } from '@/lib/theme';
+import { colors, radius, spacing, typography } from '@/lib/theme';
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -39,9 +41,16 @@ export default function SettingsScreen() {
   // previous count was "therapists with pending overtime", which disagreed with
   // the panel's count of pending records.
   const pendingApprovals = usePendingOvertimeCount();
+  const [settingPin, setSettingPin] = useState(false);
+  // Badged on the menu row so an invitation nobody accepted is visible without
+  // opening the screen.
+  const employees = useEmployees();
+  const pendingInvites = (employees.data ?? []).filter(
+    (person) => person.status === 'invited',
+  ).length;
 
   return (
-    <Screen bottomInset={tabBarHeight}>
+    <Screen safeAreaBottom={false}>
       <Text style={styles.title}>Ayarlar</Text>
 
       <Card>
@@ -69,6 +78,28 @@ export default function SettingsScreen() {
         <FloorList floors={groupByFloor(rooms.data)} canEdit={isAdmin} />
       )}
 
+      <Text style={styles.sectionTitle}>GÜVENLİK VE GİZLİLİK</Text>
+      <Card>
+        <MenuRow
+          icon="bell"
+          label="Bildirimler"
+          detail="Hangi olaylarda haber verilsin"
+          onPress={() => router.push('/(tabs)/settings/notifications')}
+        />
+        <MenuRow
+          icon="keypad"
+          label="Hızlı giriş PIN'i"
+          detail="Bu cihazda şifre yerine PIN ile giriş"
+          onPress={() => setSettingPin(true)}
+        />
+        <MenuRow
+          icon="lock"
+          label="KVKK aydınlatma metni"
+          onPress={() => router.push('/kvkk')}
+          last
+        />
+      </Card>
+
       {/* Admin menu */}
       <AdminOnly>
         <Text style={styles.sectionTitle}>YÖNETİCİ MENÜSÜ</Text>
@@ -85,10 +116,23 @@ export default function SettingsScreen() {
             onPress={() => router.push('/(tabs)/settings/schedules')}
           />
           <MenuRow
+            icon="userPlus"
+            label="Ekip yönetimi"
+            detail="Çalışan ekle, rol ve çalışma planı düzenle"
+            badge={pendingInvites > 0 ? `${pendingInvites} davetli` : undefined}
+            onPress={() => router.push('/(tabs)/settings/employees')}
+          />
+          <MenuRow
             icon="lock"
             label="Roller ve erişim"
             detail="Terapist: yalnızca kendi programı ve hastaları"
             onPress={() => router.push('/(tabs)/settings/roles')}
+          />
+          <MenuRow
+            icon="bell"
+            label="SMS"
+            detail="Kontör, hesap ve gönderim kaydı"
+            onPress={() => router.push('/(tabs)/settings/sms')}
           />
           <MenuRow
             icon="package"
@@ -102,6 +146,8 @@ export default function SettingsScreen() {
       <Button label="Çıkış yap" variant="secondary" onPress={() => void signOut()} fullWidth />
 
       <Text style={styles.version}>Sürüm {env.appVersion}</Text>
+
+      <PinSheet visible={settingPin} onClose={() => setSettingPin(false)} />
     </Screen>
   );
 }
@@ -500,7 +546,9 @@ const styles = StyleSheet.create({
   },
   floorCount: { ...typography.caption, color: colors.textMuted, fontWeight: '400' },
   inlineForm: { gap: spacing.md },
-  inlineField: { flex: 1 },
+  // Stretch, not flex: this sits in a column, where `flex: 1` collapses to
+  // zero height.
+  inlineField: { alignSelf: 'stretch' },
   typeRow: { flexDirection: 'row', gap: spacing.xs },
   typeChip: {
     flex: 1,

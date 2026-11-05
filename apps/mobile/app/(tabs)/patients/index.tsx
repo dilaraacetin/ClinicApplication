@@ -16,7 +16,7 @@ import { TextField } from '@/components/text-field';
 import { NewPatientSheet } from '@/features/patients/new-patient-sheet';
 import { usePatients, type PatientListItem } from '@/features/patients/api';
 import { formatDebt } from '@/lib/format';
-import { colors, minTouchTarget, radius, spacing, tabBarHeight, typography } from '@/lib/theme';
+import { colors, minTouchTarget, radius, spacing, typography } from '@/lib/theme';
 import { useDebounced } from '@/lib/use-debounced';
 
 type Filter = 'all' | 'ending' | 'debt';
@@ -74,7 +74,7 @@ export default function PatientsScreen() {
 
   return (
     <>
-      <Screen scroll={false} bottomInset={tabBarHeight} contentStyle={styles.screen}>
+      <Screen scroll={false} safeAreaBottom={false} contentStyle={styles.screen}>
         <View style={styles.header}>
           <View style={styles.headerText}>
             <Text style={styles.title}>Hastalar</Text>
@@ -145,6 +145,7 @@ export default function PatientsScreen() {
               data={visible}
               keyExtractor={(item) => item.id}
               showsVerticalScrollIndicator={false}
+              style={styles.listScroll}
               contentContainerStyle={styles.listBody}
               renderItem={({ item }) => (
                 <PatientRow
@@ -157,7 +158,7 @@ export default function PatientsScreen() {
         )}
       </Screen>
 
-      <Fab icon="+" label="Yeni hasta" onPress={() => setCreating(true)} style={styles.fab} />
+      <Fab icon="+" label="Yeni hasta" onPress={() => setCreating(true)} />
 
       <NewPatientSheet
         visible={creating}
@@ -290,8 +291,10 @@ const styles = StyleSheet.create({
   },
 
   searchRow: { justifyContent: 'center' },
+  // The icon floats over the input's left padding; the input keeps its own
+  // intrinsic height rather than trying to flex inside a column.
   searchIcon: { position: 'absolute', left: spacing.md, zIndex: 1 },
-  searchField: { flex: 1 },
+  searchField: { alignSelf: 'stretch' },
   searchInput: { paddingLeft: 42 },
 
   chips: { flexDirection: 'row', gap: spacing.xs },
@@ -326,7 +329,9 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   listHeaderLabel: { ...typography.label, color: colors.textMuted, letterSpacing: 0.5 },
-  listBody: { paddingBottom: spacing.xxxl },
+  listScroll: { flex: 1 },
+  // Clears the floating action button, which sits above the tab bar.
+  listBody: { paddingBottom: 96 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -341,8 +346,6 @@ const styles = StyleSheet.create({
   name: { ...typography.bodyStrong, color: colors.text },
   meta: { ...typography.caption, color: colors.textMuted },
   rowEnd: { alignItems: 'flex-end', gap: spacing.xs },
-
-  fab: { bottom: tabBarHeight + spacing.lg },
 });
 
 const chipActiveStyles: Record<ChipTone, object> = {

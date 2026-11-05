@@ -36,3 +36,37 @@ services:
       # password_requirements = "lower_upper_letters_digits" from config.toml.
       GOTRUE_PASSWORD_MIN_LENGTH: ${GOTRUE_PASSWORD_MIN_LENGTH:-10}
       GOTRUE_PASSWORD_REQUIRED_CHARACTERS: "abcdefghijklmnopqrstuvwxyz:ABCDEFGHIJKLMNOPQRSTUVWXYZ:0123456789"
+
+  # ---------------------------------------------------------------------------
+  # Edge functions
+  #
+  # Upstream's `functions` service passes only the Supabase variables, so our
+  # own settings never reached the container. The effect was silent and bad:
+  # `KLINIK_SMS_PROVIDER` came back undefined, the sender fell through to
+  # dry-run, and the run reported success — a production deployment that
+  # believed it was texting patients and was not.
+  #
+  # The `KLINIK_` prefix is deliberate. Upstream's .env.example already defines
+  # SMS_PROVIDER for GoTrue's phone-OTP provider; sharing the name would mean
+  # one of the two silently reading the other's configuration.
+  # ---------------------------------------------------------------------------
+  functions:
+    environment:
+      # netgsm | iletimerkezi | unset (dry-run). Unset sends nothing and logs
+      # every reminder as `skipped`, which is the safe default.
+      KLINIK_SMS_PROVIDER: ${KLINIK_SMS_PROVIDER:-}
+      KLINIK_SMS_API_URL: ${KLINIK_SMS_API_URL:-}
+      KLINIK_SMS_USERNAME: ${KLINIK_SMS_USERNAME:-}
+      KLINIK_SMS_PASSWORD: ${KLINIK_SMS_PASSWORD:-}
+      # The registered sender title; providers cap this at 11 characters.
+      KLINIK_SMS_SENDER: ${KLINIK_SMS_SENDER:-}
+      # Only decides which day "tomorrow" is; quiet hours are judged against
+      # each clinic's own timezone from the database.
+      KLINIK_TIMEZONE: ${KLINIK_TIMEZONE:-Europe/Istanbul}
+
+      # Where an employee invitation lands (docs/04 § 3.2). Must also appear in
+      # the auth server's additional_redirect_urls.
+      INVITE_REDIRECT_URL: ${INVITE_REDIRECT_URL:-klinikapp://set-password}
+
+      # Optional: only needed if Expo push security is switched on.
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}

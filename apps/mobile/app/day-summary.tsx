@@ -15,6 +15,7 @@ import {
   StatCard,
 } from '@/components';
 import { ScreenHeader } from '@/components/screen-header';
+import { NotificationBell } from '@/features/notifications/notification-bell';
 import { useDayAppointments, type Appointment } from '@/features/appointments/api';
 import { useAppointmentsRealtime } from '@/features/appointments/use-realtime';
 import { useDaySummary } from '@/features/dashboard/api';
@@ -34,10 +35,12 @@ export default function DaySummaryScreen() {
 
   return (
     <>
-      <Screen>
+      {/* Leaves room for the floating action button over the last row. */}
+      <Screen bottomInset={72}>
         <ScreenHeader
           title="Günün özeti"
           subtitle={format(today, 'EEEE, d MMMM', { locale: tr })}
+          right={<NotificationBell />}
         />
 
         {summary.isError ? (

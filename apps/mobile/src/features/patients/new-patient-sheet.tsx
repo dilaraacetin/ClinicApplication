@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Button } from '@/components';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { BottomSheet, Button } from '@/components';
 import { TextField } from '@/components/text-field';
-import { useCreatePatient, useTherapists } from './api';
+import { useCreatePatient, useTherapists, type Gender } from './api';
 import { useSession } from '@/features/auth/session';
 import { colors, radius, spacing, typography } from '@/lib/theme';
 
@@ -11,6 +11,12 @@ type Props = {
   onClose: () => void;
   onCreated: (patientId: string) => void;
 };
+
+const GENDERS: { key: Gender; label: string }[] = [
+  { key: 'female', label: 'Kadın' },
+  { key: 'male', label: 'Erkek' },
+  { key: 'other', label: 'Belirtmek istemiyor' },
+];
 
 /** Minimal new-patient form; the full assessment is filled in on the detail screen. */
 export function NewPatientSheet({ visible, onClose, onCreated }: Props) {
@@ -22,12 +28,16 @@ export function NewPatientSheet({ visible, onClose, onCreated }: Props) {
   const [phone, setPhone] = useState('');
   const [diagnosis, setDiagnosis] = useState('');
   const [therapistId, setTherapistId] = useState<string | null>(null);
+  // Printed on the patient report's identity block; optional, so "other" and
+  // "unstated" stay distinguishable.
+  const [gender, setGender] = useState<Gender | null>(null);
 
   function reset() {
     setFullName('');
     setPhone('');
     setDiagnosis('');
     setTherapistId(null);
+    setGender(null);
     createPatient.reset();
   }
 
@@ -45,6 +55,7 @@ export function NewPatientSheet({ visible, onClose, onCreated }: Props) {
         phone: phone.trim() || null,
         diagnosis: diagnosis.trim() || null,
         primaryTherapistId: therapistId,
+        gender,
       },
       {
         onSuccess: (id) => {
@@ -55,65 +66,12 @@ export function NewPatientSheet({ visible, onClose, onCreated }: Props) {
     );
   }
 
-  if (!visible) return null;
-
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={close}>
-      <Pressable style={styles.backdrop} onPress={close} accessibilityLabel="Kapat" />
-
-      <View style={styles.sheet}>
-        <View style={styles.grabber} />
-        <Text style={styles.title}>Yeni hasta</Text>
-
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.form}>
-          <TextField
-            label="Ad soyad"
-            value={fullName}
-            onChangeText={setFullName}
-            placeholder="Ayşe Yılmaz"
-            autoFocus
-          />
-          <TextField
-            label="Telefon"
-            value={phone}
-            onChangeText={setPhone}
-            placeholder="0532 000 00 00"
-            keyboardType="phone-pad"
-          />
-          <TextField
-            label="Tanı"
-            value={diagnosis}
-            onChangeText={setDiagnosis}
-            placeholder="Örn. lomber disk hernisi"
-          />
-
-          <View style={styles.field}>
-            <Text style={styles.label}>Asıl terapist</Text>
-            <View style={styles.options}>
-              {(therapists.data ?? []).map((therapist) => {
-                const selected = therapistId === therapist.id;
-                return (
-                  <Pressable
-                    key={therapist.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    onPress={() => setTherapistId(selected ? null : therapist.id)}
-                    style={[styles.option, selected && styles.optionSelected]}
-                  >
-                    <Text style={[styles.optionLabel, selected && styles.optionLabelSelected]}>
-                      {therapist.full_name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          {createPatient.isError ? (
-            <Text style={styles.error}>Hasta kaydedilemedi. Tekrar deneyin.</Text>
-          ) : null}
-        </ScrollView>
-
+    <BottomSheet
+      visible={visible}
+      onClose={close}
+      title="Yeni hasta"
+      footer={
         <Button
           label="Kaydet"
           onPress={submit}
@@ -121,31 +79,81 @@ export function NewPatientSheet({ visible, onClose, onCreated }: Props) {
           loading={createPatient.isPending}
           fullWidth
         />
+      }
+    >
+      <TextField
+        label="Ad soyad"
+        value={fullName}
+        onChangeText={setFullName}
+        placeholder="Ayşe Yılmaz"
+        autoFocus
+      />
+      <TextField
+        label="Telefon"
+        value={phone}
+        onChangeText={setPhone}
+        placeholder="0532 000 00 00"
+        keyboardType="phone-pad"
+      />
+      <TextField
+        label="Tanı"
+        value={diagnosis}
+        onChangeText={setDiagnosis}
+        placeholder="Örn. lomber disk hernisi"
+      />
+
+      <View style={styles.field}>
+        <Text style={styles.label}>Cinsiyet</Text>
+        <View style={styles.options}>
+          {GENDERS.map((option) => {
+            const selected = gender === option.key;
+            return (
+              <Pressable
+                key={option.key}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => setGender(selected ? null : option.key)}
+                style={[styles.option, selected && styles.optionSelected]}
+              >
+                <Text style={[styles.optionLabel, selected && styles.optionLabelSelected]}>
+                  {option.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
-    </Modal>
+
+      <View style={styles.field}>
+        <Text style={styles.label}>Asıl terapist</Text>
+        <View style={styles.options}>
+          {(therapists.data ?? []).map((therapist) => {
+            const selected = therapistId === therapist.id;
+            return (
+              <Pressable
+                key={therapist.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => setTherapistId(selected ? null : therapist.id)}
+                style={[styles.option, selected && styles.optionSelected]}
+              >
+                <Text style={[styles.optionLabel, selected && styles.optionLabelSelected]}>
+                  {therapist.full_name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      {createPatient.isError ? (
+        <Text style={styles.error}>Hasta kaydedilemedi. Tekrar deneyin.</Text>
+      ) : null}
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(43,43,40,0.35)' },
-  sheet: {
-    maxHeight: '85%',
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    padding: spacing.xl,
-    paddingBottom: spacing.xxxl,
-    gap: spacing.md,
-  },
-  grabber: {
-    alignSelf: 'center',
-    width: 36,
-    height: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.border,
-  },
-  title: { ...typography.h2, color: colors.text },
-  form: { gap: spacing.lg, paddingBottom: spacing.lg },
   field: { gap: spacing.xs },
   label: { ...typography.bodyStrong, color: colors.text },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },

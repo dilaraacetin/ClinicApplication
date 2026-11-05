@@ -75,6 +75,17 @@ values
    'Pınar Ateş', '0532 111 22 20', '1996-12-30', 'Duruş ve core güçlendirme',
    'b0000000-0000-0000-0000-000000000003');
 
+-- Gender, shown on the printed report's identity block. Set here rather than in
+-- the insert above so the long value list stays readable.
+update public.patients
+set gender = case
+  when split_part(full_name, ' ', 1) in (
+    'Ayşe', 'Elif', 'Zehra', 'Merve', 'Selin', 'Ece', 'Nil', 'Yasemin', 'Pınar',
+    'Deniz', 'Gamze', 'Sevgi', 'Aslı', 'Derya', 'Melis', 'Hande', 'Buse'
+  ) then 'female'
+  else 'male'
+end;
+
 -- Ayşe Yılmaz's initial assessment form — sample data for the Assessment tab.
 update public.patients
 set initial_assessment = jsonb_build_object(

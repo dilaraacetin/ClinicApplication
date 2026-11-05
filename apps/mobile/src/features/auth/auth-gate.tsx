@@ -14,17 +14,19 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const segments = useSegments();
   const router = useRouter();
 
-  const inAuthGroup = segments[0] === '(auth)';
+  // The login screen itself, not the whole (auth) group: the KVKK notice lives
+  // beside it and has to stay reachable from Settings too.
+  const onLoginScreen = segments[0] === '(auth)' && segments[1] === 'login';
 
   useEffect(() => {
     if (isLoading) return;
 
-    if (!session && !inAuthGroup) {
+    if (!session && segments[0] !== '(auth)') {
       router.replace('/(auth)/login');
-    } else if (session && inAuthGroup) {
+    } else if (session && onLoginScreen) {
       router.replace('/(tabs)');
     }
-  }, [session, isLoading, inAuthGroup, router]);
+  }, [session, isLoading, onLoginScreen, segments, router]);
 
   if (isLoading) {
     return (

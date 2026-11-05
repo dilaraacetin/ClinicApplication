@@ -46,7 +46,7 @@ export default function TeamScreen() {
   if (team.isPending) {
     return (
       <Screen>
-        <ScreenHeader title="Ekip ve mesai" subtitle={weekLabel} />
+        <ScreenHeader title="Ekip ve mesai" subtitle={weekLabel} subtitleBelow />
         <SkeletonList rows={4} rowHeight={120} />
       </Screen>
     );
@@ -55,7 +55,7 @@ export default function TeamScreen() {
   if (team.isError) {
     return (
       <Screen>
-        <ScreenHeader title="Ekip ve mesai" subtitle={weekLabel} />
+        <ScreenHeader title="Ekip ve mesai" subtitle={weekLabel} subtitleBelow />
         <ErrorState onRetry={() => void team.refetch()} />
       </Screen>
     );
@@ -71,6 +71,7 @@ export default function TeamScreen() {
       <ScreenHeader
         title="Ekip ve mesai"
         subtitle={weekLabel}
+        subtitleBelow
         right={<Badge label="Yönetici" variant="neutral" />}
       />
 

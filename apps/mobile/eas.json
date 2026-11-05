@@ -1,7 +1,8 @@
 {
   "cli": {
     "version": ">= 12.0.0",
-    "appVersionSource": "remote"
+    "appVersionSource": "remote",
+    "//": "runtimeVersion is deliberately absent from app.json: it makes the dev server serve an EAS-style manifest, which Expo Go will only open for a signed-in account. `eas update:configure` adds it back properly when over-the-air updates are actually set up. EXPO_PUBLIC_SUPABASE_ANON_KEY is deliberately absent from the env blocks below: this file is committed, and a key here is a key in the repository. It comes from EAS environment variables instead — see README > Builds and distribution."
   },
   "build": {
     "development": {
@@ -9,22 +10,24 @@
       "distribution": "internal",
       "channel": "development"
     },
-    "preview": {
+    "pilot": {
       "distribution": "internal",
-      "channel": "preview",
-      "android": { "buildType": "apk" },
-      "ios": { "simulator": false },
+      "channel": "pilot",
+      "android": {
+        "buildType": "apk"
+      },
+      "ios": {
+        "simulator": false
+      },
       "env": {
-        "EXPO_PUBLIC_SUPABASE_URL": "https://staging.klinik.example",
-        "EXPO_PUBLIC_SUPABASE_ANON_KEY": ""
+        "EXPO_PUBLIC_SUPABASE_URL": "https://staging.klinik.example"
       }
     },
     "production": {
       "channel": "production",
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_SUPABASE_URL": "https://api.klinik.example",
-        "EXPO_PUBLIC_SUPABASE_ANON_KEY": ""
+        "EXPO_PUBLIC_SUPABASE_URL": "https://api.klinik.example"
       }
     }
   },

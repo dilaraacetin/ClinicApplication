@@ -31,7 +31,10 @@ port = 54324
 [auth]
 enabled = true
 site_url = "klinikapp://"
-additional_redirect_urls = ["klinikapp://"]
+# `set-password` is where an invitation e-mail has to land: the new colleague
+# arrives with a one-time session and no password yet (docs/04 § 3.2). A URL
+# missing from this list is discarded and the link falls back to site_url.
+additional_redirect_urls = ["klinikapp://", "klinikapp://set-password"]
 # Access token lifetime. The session's own limits live under [auth.sessions];
 # jwt_expiry alone does not end a session.
 jwt_expiry = 3600

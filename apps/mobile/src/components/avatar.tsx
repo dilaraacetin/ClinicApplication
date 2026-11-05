@@ -1,17 +1,19 @@
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { initials } from '@/lib/format';
 import { pastelFor } from '@/lib/palette';
-import { radius, typography } from '@/lib/theme';
+import { colors, radius, typography } from '@/lib/theme';
 
 type AvatarProps = {
   name: string;
   size?: number;
+  /** Drops the colour for someone who has left; the list reads as past tense. */
+  muted?: boolean;
   style?: StyleProp<ViewStyle>;
 };
 
 /** The background is derived from the name, so one person keeps one colour. */
-export function Avatar({ name, size = 40, style }: AvatarProps) {
-  const tone = pastelFor(name);
+export function Avatar({ name, size = 40, muted = false, style }: AvatarProps) {
+  const tone = muted ? { bg: colors.neutralSoft, fg: colors.textMuted } : pastelFor(name);
   return (
     <View
       accessible

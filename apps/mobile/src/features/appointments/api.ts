@@ -81,7 +81,11 @@ export function useDayAppointments(date: Date) {
         .select(SELECT)
         .gte('starts_at', start)
         .lt('starts_at', end)
-        .order('starts_at');
+        // Two appointments can start at the same second, in different rooms.
+        // Without a tiebreak the order of those rows is undefined, so the
+        // "current session" the dashboard picks could change between refetches.
+        .order('starts_at')
+        .order('id');
 
       if (error) throw error;
       return (data as unknown as AppointmentRow[]).map(toAppointment);
@@ -98,6 +102,7 @@ export function usePatientAppointments(patientId: string) {
         .select(SELECT)
         .eq('patient_id', patientId)
         .order('starts_at', { ascending: false })
+        .order('id', { ascending: false })
         .limit(50);
 
       if (error) throw error;

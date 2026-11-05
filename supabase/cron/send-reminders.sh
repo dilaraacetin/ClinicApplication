@@ -7,8 +7,20 @@
 # other secret, rather than inside the database where a pg_cron command would
 # expose it to anyone who can read cron.job.
 #
-# Crontab (18:00 local time, every day):
-#   0 18 * * * /opt/klinikapp/supabase/cron/send-reminders.sh >> /var/log/klinikapp-reminders.log 2>&1
+# Crontab:
+#    0 18 * * *   …/send-reminders.sh               >> /var/log/klinikapp-reminders.log 2>&1
+#    0 19 * * *   …/send-reminders.sh               >> /var/log/klinikapp-reminders.log 2>&1
+#   */15 9-19 * * * …/send-reminders.sh cancellations    >> /var/log/klinikapp-reminders.log 2>&1
+#    30 * * * *     …/send-reminders.sh delivery-reports >> /var/log/klinikapp-reminders.log 2>&1
+#
+# The 19:00 line is the retry: a reminder that already went out is excluded by
+# a unique index, so the second run picks up exactly the failures. It is one
+# retry and not an endless one because the database stops offering an
+# appointment after two failed attempts — not because the crontab has two lines.
+#
+# The quarter-hourly line sends the cancellation message for an appointment
+# called off after its reminder went out. Scheduled inside the quiet-hours
+# window since the function refuses to send outside it anyway.
 #
 # Türkiye has run on a fixed UTC+3 since 2016, so the server clock needs no
 # daylight-saving adjustment. On a UTC server, schedule 15:00 instead.
@@ -28,7 +40,14 @@ fi
 FUNCTIONS_URL="${FUNCTIONS_URL:-${SUPABASE_PUBLIC_URL:-http://localhost:8000}/functions/v1}"
 SERVICE_KEY="${SERVICE_ROLE_KEY:?SERVICE_ROLE_KEY tanımlı değil}"
 
-echo "[$(date -Is)] hatırlatmalar gönderiliyor"
+MODE="${1:-}"
+case "$MODE" in
+  cancellations|delivery-reports) BODY="$(printf '{"mode":"%s"}' "$MODE")" ;;
+  '')                             BODY='{}' ;;
+  *) echo "bilinmeyen mod: $MODE" >&2; exit 2 ;;
+esac
+
+echo "[$(date -Is)] ${MODE:-hatırlatmalar} gönderiliyor"
 
 # --fail-with-body so a non-2xx answer is both reported and readable.
 response="$(
@@ -37,7 +56,7 @@ response="$(
     -X POST "$FUNCTIONS_URL/send-reminders" \
     -H "Authorization: Bearer $SERVICE_KEY" \
     -H "Content-Type: application/json" \
-    -d '{}'
+    -d "$BODY"
 )"
 
 echo "[$(date -Is)] $response"

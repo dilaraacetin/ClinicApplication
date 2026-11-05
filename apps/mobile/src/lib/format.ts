@@ -30,6 +30,16 @@ export function formatDate(value: Date | string): string {
   return format(toDate(value), 'd MMMM yyyy', { locale });
 }
 
+/** `21 Eyl 2026` — a past date where the year still matters */
+export function formatDateMedium(value: Date | string): string {
+  return format(toDate(value), 'd MMM yyyy', { locale });
+}
+
+/** `11.01.2026 18:42` — a precise moment, as the record tables print it */
+export function formatDateTime(value: Date | string): string {
+  return format(toDate(value), 'dd.MM.yyyy HH:mm', { locale });
+}
+
 /** `21 Eyl` — short form for list rows */
 export function formatDateShort(value: Date | string): string {
   return format(toDate(value), 'd MMM', { locale });

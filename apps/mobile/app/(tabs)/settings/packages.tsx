@@ -7,7 +7,7 @@ import { useSession } from '@/features/auth/session';
 import { usePackageDefinitions } from '@/features/billing/api';
 import { useRetirePackageDefinition, useSavePackageDefinition } from '@/features/settings/api';
 import { formatCurrency } from '@/lib/format';
-import { colors, spacing, tabBarHeight, typography } from '@/lib/theme';
+import { colors, spacing, typography } from '@/lib/theme';
 
 type Draft = { id?: string; name: string; sessionCount: string; price: string };
 
@@ -23,7 +23,7 @@ export default function PackagesScreen() {
 
   if (!isAdmin) {
     return (
-      <Screen bottomInset={tabBarHeight}>
+      <Screen safeAreaBottom={false}>
         <ScreenHeader title="Paket tanımları" />
         <EmptyState
           title="Bu bölüm yöneticiye açık"
@@ -43,7 +43,7 @@ export default function PackagesScreen() {
     price >= 0;
 
   return (
-    <Screen bottomInset={tabBarHeight}>
+    <Screen safeAreaBottom={false}>
       <ScreenHeader
         title="Paket tanımları"
         subtitle="Satılmış paketler tanım değişse de aynı kalır"

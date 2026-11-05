@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Avatar,
@@ -8,34 +8,41 @@ import {
   Card,
   EmptyState,
   ErrorState,
+  Icon,
   RoomTag,
   Screen,
   SkeletonList,
 } from '@/components';
 import { ScreenHeader } from '@/components/screen-header';
+import { useSession } from '@/features/auth/session';
 import { usePatientPackages, type PatientPackage } from '@/features/billing/api';
 import { PaymentSheet } from '@/features/billing/payment-sheet';
+import { SellPackageSheet } from '@/features/billing/sell-package-sheet';
 import { usePatientNotes, type SessionNote } from '@/features/notes/api';
-import { usePatient, useLogPatientAccess } from '@/features/patients/api';
+import { usePatient, useLogPatientAccess, useSetSmsOptOut } from '@/features/patients/api';
+import { TimelineTab } from '@/features/timeline/timeline-tab';
 import { AssessmentSheet } from '@/features/patients/assessment-sheet';
 import { AmendmentSheet } from '@/features/notes/amendment-sheet';
 import { usePatientAppointments } from '@/features/appointments/api';
 import { formatCurrency, formatDate, formatDebt, formatTime } from '@/lib/format';
 import { assessmentLabels, paymentMethodLabels } from '@/lib/labels';
-import { colors, radius, spacing, tabBarHeight, typography } from '@/lib/theme';
+import { colors, radius, spacing, typography } from '@/lib/theme';
 
-type Tab = 'notes' | 'packages' | 'assessment';
+type Tab = 'notes' | 'packages' | 'assessment' | 'timeline';
 
 const TABS: { key: Tab; label: string }[] = [
   { key: 'notes', label: 'Seans Notları' },
   { key: 'packages', label: 'Paket & Ödemeler' },
   { key: 'assessment', label: 'Değerlendirme' },
+  { key: 'timeline', label: 'Zaman Çizelgesi' },
 ];
 
 export default function PatientDetailScreen() {
+  const { role } = useSession();
   const { id } = useLocalSearchParams<{ id: string }>();
   const patientId = id ?? '';
   const [tab, setTab] = useState<Tab>('notes');
+  const [exportingReport, setExportingReport] = useState(false);
   // Captured once per mount: age must not be recomputed on every render.
   const [mountedAt] = useState(() => Date.now());
 
@@ -45,7 +52,7 @@ export default function PatientDetailScreen() {
 
   if (patient.isPending) {
     return (
-      <Screen bottomInset={tabBarHeight}>
+      <Screen safeAreaBottom={false}>
         <ScreenHeader title="Hasta" />
         <SkeletonList rows={4} rowHeight={80} />
       </Screen>
@@ -54,7 +61,7 @@ export default function PatientDetailScreen() {
 
   if (patient.isError) {
     return (
-      <Screen bottomInset={tabBarHeight}>
+      <Screen safeAreaBottom={false}>
         <ScreenHeader title="Hasta" />
         <ErrorState onRetry={() => void patient.refetch()} />
       </Screen>
@@ -65,56 +72,91 @@ export default function PatientDetailScreen() {
   const age = data.birthDate
     ? Math.floor((mountedAt - new Date(data.birthDate).getTime()) / 31_557_600_000)
     : null;
+  // Reception does not export patient histories; the server refuses it too.
+  const canExport = role === 'admin' || role === 'therapist';
   const progress = data.totalSessions > 0 ? Math.min(data.usedSessions / data.totalSessions, 1) : 0;
 
   return (
-    <Screen bottomInset={tabBarHeight}>
-      <ScreenHeader title={data.fullName} />
+    <Screen safeAreaBottom={false}>
+      {/* On the timeline the screen header carries the patient's identity and
+          the export action, and the big summary card gives way to the
+          timeline's own strip (design, p. 10). */}
+      <ScreenHeader
+        title={data.fullName}
+        subtitle={
+          tab === 'timeline'
+            ? [age ? `${age} yaş` : null, data.diagnosis].filter(Boolean).join(' · ')
+            : undefined
+        }
+        right={
+          tab === 'timeline' && canExport ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="PDF raporu al"
+              onPress={() => setExportingReport(true)}
+              style={styles.exportButton}
+            >
+              <Icon name="note" size={16} color={colors.primary} />
+              <Text style={styles.exportLabel}>PDF raporu al</Text>
+            </Pressable>
+          ) : undefined
+        }
+      />
 
       {/* Summary card */}
-      <Card>
-        <View style={styles.summaryHeader}>
-          <Avatar name={data.fullName} size={48} />
-          <View style={styles.summaryText}>
-            <Text style={styles.name}>{data.fullName}</Text>
-            <Text style={styles.meta} numberOfLines={1}>
-              {[age ? `${age} yaş` : null, data.therapistName].filter(Boolean).join(' · ')}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.diagnosisBox}>
-          <Text style={styles.diagnosisLabel}>TANI</Text>
-          <Text style={styles.diagnosis}>{data.diagnosis ?? 'Girilmemiş'}</Text>
-        </View>
-
-        <View style={styles.miniCards}>
-          <View style={styles.miniCard}>
-            <Text style={styles.miniLabel}>Kalan seans</Text>
-            {/* The label promises what is LEFT, so the figure has to be the
-                remaining count; the bar shows how much of the package is used. */}
-            <Text style={styles.miniValue}>
-              {data.remainingSessions}/{data.totalSessions}
-            </Text>
-            <View style={styles.progressTrack}>
-              <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
+      {tab === 'timeline' ? null : (
+        <Card>
+          <View style={styles.summaryHeader}>
+            <Avatar name={data.fullName} size={48} />
+            <View style={styles.summaryText}>
+              <Text style={styles.name}>{data.fullName}</Text>
+              <Text style={styles.meta} numberOfLines={1}>
+                {[age ? `${age} yaş` : null, data.therapistName].filter(Boolean).join(' · ')}
+              </Text>
             </View>
           </View>
 
-          <View style={[styles.miniCard, data.balanceDue > 0 && styles.miniCardDue]}>
-            <Text style={styles.miniLabel}>Bakiye</Text>
-            <Text style={[styles.miniValue, data.balanceDue > 0 && styles.miniValueDue]}>
-              {data.balanceDue > 0 ? formatDebt(data.balanceDue) : formatCurrency(0)}
-            </Text>
-            <Text style={styles.miniHint}>
-              {data.balanceDue > 0 ? 'Ödenmemiş borç' : 'Borç yok'}
-            </Text>
+          <View style={styles.diagnosisBox}>
+            <Text style={styles.diagnosisLabel}>TANI</Text>
+            <Text style={styles.diagnosis}>{data.diagnosis ?? 'Girilmemiş'}</Text>
           </View>
-        </View>
-      </Card>
 
-      {/* Tabs */}
-      <View style={styles.tabs}>
+          <View style={styles.miniCards}>
+            <View style={styles.miniCard}>
+              <Text style={styles.miniLabel}>Kalan seans</Text>
+              {/* The label promises what is LEFT, so the figure has to be the
+                remaining count; the bar shows how much of the package is used. */}
+              <Text style={styles.miniValue}>
+                {data.remainingSessions}/{data.totalSessions}
+              </Text>
+              <View style={styles.progressTrack}>
+                <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
+              </View>
+            </View>
+
+            <View style={[styles.miniCard, data.balanceDue > 0 && styles.miniCardDue]}>
+              <Text style={styles.miniLabel}>Bakiye</Text>
+              <Text style={[styles.miniValue, data.balanceDue > 0 && styles.miniValueDue]}>
+                {data.balanceDue > 0 ? formatDebt(data.balanceDue) : formatCurrency(0)}
+              </Text>
+              <Text style={styles.miniHint}>
+                {data.balanceDue > 0 ? 'Ödenmemiş borç' : 'Borç yok'}
+              </Text>
+            </View>
+          </View>
+
+          <SmsPreferenceRow patientId={data.id} optOut={data.smsOptOut} />
+        </Card>
+      )}
+
+      {/* Tabs — four of them no longer fit a phone width, so the strip scrolls
+          rather than truncating "Zaman Çizelgesi" to nothing. */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.tabStrip}
+        contentContainerStyle={styles.tabs}
+      >
         {TABS.map((item) => {
           const active = tab === item.key;
           return (
@@ -131,10 +173,19 @@ export default function PatientDetailScreen() {
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
 
       {tab === 'notes' ? <NotesTab patientId={patientId} /> : null}
-      {tab === 'packages' ? <PackagesTab patientId={patientId} /> : null}
+      {tab === 'packages' ? (
+        <PackagesTab patientId={patientId} patientName={data.fullName} />
+      ) : null}
+      {tab === 'timeline' ? (
+        <TimelineTab
+          patient={data}
+          exporting={exportingReport}
+          onExportClose={() => setExportingReport(false)}
+        />
+      ) : null}
       {tab === 'assessment' ? (
         <AssessmentTab patientId={patientId} assessment={data.initialAssessment} />
       ) : null}
@@ -226,7 +277,8 @@ function NoteCard({
               {amendment.content}
               {'\n'}
               <Text style={styles.signature}>
-                {amendment.authorName} · {formatDate(amendment.createdAt)}
+                {signedBy(amendment.authorName, amendment.authorIsActive)} ·{' '}
+                {formatDate(amendment.createdAt)}
               </Text>
             </Text>
           ))}
@@ -235,7 +287,7 @@ function NoteCard({
 
       <View style={styles.noteFooter}>
         <Text style={styles.signature}>
-          yazan: {note.authorName} · {formatTime(stamp)}
+          yazan: {signedBy(note.authorName, note.authorIsActive)} · {formatTime(stamp)}
         </Text>
         {note.isSubstitute ? <Text style={styles.substitute}>yerine bakan terapist</Text> : null}
       </View>
@@ -272,9 +324,18 @@ function NoteField({
   );
 }
 
-function PackagesTab({ patientId }: Readonly<{ patientId: string }>) {
+function PackagesTab({
+  patientId,
+  patientName,
+}: Readonly<{ patientId: string; patientName: string }>) {
+  const { role } = useSession();
   const packages = usePatientPackages(patientId);
   const [payingFor, setPayingFor] = useState<PatientPackage | null>(null);
+  const [selling, setSelling] = useState(false);
+
+  // Selling is a commercial act: admin and reception, the same roles RLS lets
+  // write to patient_packages.
+  const canSell = role === 'admin' || role === 'receptionist';
 
   if (packages.isPending) return <SkeletonList rows={2} rowHeight={140} />;
   if (packages.isError) return <ErrorState onRetry={() => void packages.refetch()} />;
@@ -284,8 +345,19 @@ function PackagesTab({ patientId }: Readonly<{ patientId: string }>) {
 
   return (
     <View style={styles.tabBody}>
+      {canSell ? (
+        <Button label="+ Yeni paket sat" onPress={() => setSelling(true)} fullWidth />
+      ) : null}
+
       {packages.data.length === 0 ? (
-        <EmptyState title="Paket yok" description="Bu hastaya henüz paket satılmamış." />
+        <EmptyState
+          title="Paket yok"
+          description={
+            canSell
+              ? 'Bu hastaya henüz paket satılmamış.'
+              : 'Bu hastaya henüz paket satılmamış. Paket satışını resepsiyon yapar.'
+          }
+        />
       ) : null}
 
       {active.map((item) => (
@@ -298,6 +370,12 @@ function PackagesTab({ patientId }: Readonly<{ patientId: string }>) {
       ))}
 
       <PaymentSheet patientId={patientId} target={payingFor} onClose={() => setPayingFor(null)} />
+      <SellPackageSheet
+        patientId={patientId}
+        patientName={patientName}
+        visible={selling}
+        onClose={() => setSelling(false)}
+      />
     </View>
   );
 }
@@ -388,7 +466,76 @@ function AssessmentTab({
 }
 
 /** Keys come from a free-form jsonb column; unknown ones fall back to the raw key. */
+/**
+ * "Bu hastaya SMS gönderilsin mi?"
+ *
+ * An appointment reminder is a service message and needs no prior consent, but
+ * a patient who objects has to be able to say so and have it stick. The switch
+ * lives on the summary card rather than behind a menu because the request
+ * arrives mid-conversation, not during a settings review.
+ */
+function SmsPreferenceRow({ patientId, optOut }: Readonly<{ patientId: string; optOut: boolean }>) {
+  const setOptOut = useSetSmsOptOut(patientId);
+
+  return (
+    <View style={styles.smsRow}>
+      <View style={styles.smsText}>
+        <Text style={styles.smsLabel}>SMS hatırlatması</Text>
+        <Text style={styles.smsHint}>
+          {optOut
+            ? 'Hasta istemiyor; randevu hatırlatması gönderilmez.'
+            : 'Randevudan bir gün önce hatırlatma gönderilir.'}
+        </Text>
+        {setOptOut.isError ? <Text style={styles.smsError}>{setOptOut.error.message}</Text> : null}
+      </View>
+      <Switch
+        accessibilityLabel="SMS hatırlatması"
+        value={!optOut}
+        disabled={setOptOut.isPending}
+        onValueChange={(wanted) => setOptOut.mutate(!wanted)}
+        trackColor={{ false: colors.border, true: colors.primary }}
+        thumbColor={colors.surface}
+      />
+    </View>
+  );
+}
+
+/**
+ * A note stays signed by whoever wrote it, including after they leave — the
+ * record is of work that was done. Saying so avoids the reader looking for a
+ * colleague who is no longer here (docs/04 § 3.4).
+ */
+function signedBy(name: string, isActive: boolean): string {
+  return isActive ? name : `${name} (ayrıldı)`;
+}
+
 const styles = StyleSheet.create({
+  smsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  smsText: { flex: 1, gap: 2 },
+  smsLabel: { ...typography.bodyStrong, color: colors.text },
+  smsHint: { ...typography.caption, color: colors.textMuted },
+  smsError: { ...typography.caption, color: colors.danger },
+
+  exportButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  exportLabel: { ...typography.label, color: colors.primary },
   summaryHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   summaryText: { flex: 1, gap: 2 },
   name: { ...typography.h2, color: colors.text },
@@ -425,9 +572,12 @@ const styles = StyleSheet.create({
   },
   progressFill: { height: 6, backgroundColor: colors.primary, borderRadius: radius.pill },
 
-  tabs: { flexDirection: 'row', gap: spacing.xs },
+  // Without flexGrow: 0 the strip takes the height left over on the screen and
+  // the pills stretch into ovals.
+  tabStrip: { flexGrow: 0 },
+  tabs: { flexDirection: 'row', gap: spacing.xs, paddingRight: spacing.lg },
   tab: {
-    flex: 1,
+    paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
     borderRadius: radius.pill,
     alignItems: 'center',

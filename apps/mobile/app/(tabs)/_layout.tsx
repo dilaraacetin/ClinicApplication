@@ -54,6 +54,10 @@ const styles = StyleSheet.create({
   },
   label: {
     ...typography.label,
+    // The token's 15px line height clips the descender at this size — "Ayarlar"
+    // reads as "Avarlar" on device. Let the font's own metrics decide.
+    lineHeight: undefined,
+    paddingBottom: 2,
   },
   iconPill: {
     paddingHorizontal: spacing.md,

@@ -1,7 +1,44 @@
-/** Floors and rooms — the calendar columns and the room picker read from here. */
+/** The clinic itself, plus its floors and rooms — the calendar columns, the
+ *  room picker and the printed report's letterhead all read from here. */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSession } from '@/features/auth/session';
 import { queryKeys } from '@/lib/query-keys';
 import { supabase } from '@/lib/supabase';
+
+export type Clinic = {
+  id: string;
+  name: string;
+  address: string | null;
+  phone: string | null;
+};
+
+/**
+ * The signed-in user's own clinic. Only the printed report needs it today — it
+ * prints the name, address and phone as a letterhead — but the name used to be
+ * hard-coded in the report builder, which quietly made the app single-clinic.
+ */
+export function useClinic() {
+  const { profile } = useSession();
+  const clinicId = profile?.clinic_id;
+
+  return useQuery({
+    queryKey: queryKeys.clinic,
+    enabled: Boolean(clinicId),
+    // RLS already limits this to the caller's own clinic, and it changes about
+    // as often as the signage on the door.
+    staleTime: Infinity,
+    queryFn: async (): Promise<Clinic> => {
+      const { data, error } = await supabase
+        .from('clinics')
+        .select('id, name, address, phone')
+        .eq('id', clinicId!)
+        .single();
+
+      if (error) throw error;
+      return data;
+    },
+  });
+}
 
 export type Room = {
   id: string;

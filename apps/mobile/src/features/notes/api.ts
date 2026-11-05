@@ -15,6 +15,8 @@ export type SessionNote = {
   patientId: string;
   authorId: string;
   authorName: string;
+  /** False once the author has left; their signature says so (docs/04 § 3.4). */
+  authorIsActive: boolean;
   subjective: string | null;
   objective: string | null;
   assessment: string | null;
@@ -26,7 +28,13 @@ export type SessionNote = {
   createdAt: string;
   appointmentStartsAt: string | null;
   roomLabel: string | null;
-  amendments: { id: string; content: string; createdAt: string; authorName: string }[];
+  amendments: {
+    id: string;
+    content: string;
+    createdAt: string;
+    authorName: string;
+    authorIsActive: boolean;
+  }[];
 };
 
 type NoteRow = {
@@ -42,7 +50,7 @@ type NoteRow = {
   status: string;
   finalized_at: string | null;
   created_at: string;
-  author: { full_name: string } | null;
+  author: { full_name: string; is_active: boolean } | null;
   appointment: {
     starts_at: string;
     room: { sort_order: number; floor: { sort_order: number } | null } | null;
@@ -51,16 +59,16 @@ type NoteRow = {
     id: string;
     content: string;
     created_at: string;
-    author: { full_name: string } | null;
+    author: { full_name: string; is_active: boolean } | null;
   }[];
 };
 
 const NOTE_SELECT = `
   id, appointment_id, patient_id, author_id, subjective, objective, assessment, plan,
   is_substitute, status, finalized_at, created_at,
-  author:profiles ( full_name ),
+  author:profiles ( full_name, is_active ),
   appointment:appointments ( starts_at, room:rooms ( sort_order, floor:floors ( sort_order ) ) ),
-  amendments:note_amendments ( id, content, created_at, author:profiles ( full_name ) )
+  amendments:note_amendments ( id, content, created_at, author:profiles ( full_name, is_active ) )
 `;
 
 function toNote(row: NoteRow): SessionNote {
@@ -73,6 +81,7 @@ function toNote(row: NoteRow): SessionNote {
     patientId: row.patient_id,
     authorId: row.author_id,
     authorName: row.author?.full_name ?? '—',
+    authorIsActive: row.author?.is_active ?? true,
     subjective: row.subjective,
     objective: row.objective,
     assessment: row.assessment,
@@ -89,6 +98,7 @@ function toNote(row: NoteRow): SessionNote {
         content: amendment.content,
         createdAt: amendment.created_at,
         authorName: amendment.author?.full_name ?? '—',
+        authorIsActive: amendment.author?.is_active ?? true,
       }))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
   };

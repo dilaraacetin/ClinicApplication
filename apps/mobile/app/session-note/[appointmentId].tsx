@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Badge, Button, Card, ErrorState, Screen, SkeletonList } from '@/components';
+import { Badge, Button, Card, EmptyState, ErrorState, Screen, SkeletonList } from '@/components';
 import { ScreenHeader } from '@/components/screen-header';
 import { TextField } from '@/components/text-field';
 import { usePatientAppointments } from '@/features/appointments/api';
@@ -71,7 +71,7 @@ export default function SessionNoteScreen() {
   const router = useRouter();
   const { appointmentId } = useLocalSearchParams<{ appointmentId: string }>();
   const id = appointmentId ?? '';
-  const { profile } = useSession();
+  const { profile, role } = useSession();
 
   const appointment = useAppointment(id);
   const patientId = appointment.data?.patient_id ?? '';
@@ -79,6 +79,23 @@ export default function SessionNoteScreen() {
   const existing = useAppointmentNote(id);
   const history = usePatientAppointments(patientId);
   const saveNote = useSaveNote(id, patientId);
+
+  // Reception has no insert policy on session_notes, so without this they fill
+  // in the whole SOAP form and only find out on save. The RPC is still the
+  // thing that enforces it; this only stops the wasted typing.
+  if (role === 'receptionist') {
+    return (
+      <Screen>
+        <ScreenHeader title="Seans notu" />
+        <EmptyState
+          title="Seans notu yazma yetkiniz yok"
+          description="Seans notlarını yalnızca terapistler ve yönetici yazabilir."
+          actionLabel="Geri dön"
+          onAction={() => router.back()}
+        />
+      </Screen>
+    );
+  }
 
   if (appointment.isPending || patient.isPending || existing.isPending) {
     return (

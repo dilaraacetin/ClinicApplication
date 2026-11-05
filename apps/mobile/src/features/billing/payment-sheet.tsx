@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Button } from '@/components';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { BottomSheet, Button } from '@/components';
 import { TextField } from '@/components/text-field';
 import { useRecordPayment, type PatientPackage, type Payment } from './api';
 import { useSession } from '@/features/auth/session';
@@ -32,62 +32,25 @@ export function PaymentSheet({ patientId, target, onClose }: Props) {
     onClose();
   }
 
-  if (!target) return null;
-
   // Comma is the Turkish decimal separator; accept both.
   const parsed = Number(amount.replace(',', '.'));
   const isValid = Number.isFinite(parsed) && parsed > 0;
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={close}>
-      <Pressable style={styles.backdrop} onPress={close} accessibilityLabel="Kapat" />
-
-      <View style={styles.sheet}>
-        <View style={styles.grabber} />
-        <Text style={styles.title}>Ödeme al</Text>
-        <Text style={styles.meta}>
-          {target.name} · kalan borç {formatCurrency(Math.max(target.balanceDue, 0))}
-        </Text>
-
-        <TextField
-          label="Tutar"
-          value={amount}
-          onChangeText={setAmount}
-          keyboardType="decimal-pad"
-          placeholder={String(Math.max(target.balanceDue, 0))}
-          autoFocus
-        />
-
-        <View style={styles.field}>
-          <Text style={styles.label}>Ödeme yöntemi</Text>
-          <View style={styles.options}>
-            {METHODS.map((option) => {
-              const selected = method === option;
-              return (
-                <Pressable
-                  key={option}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  onPress={() => setMethod(option)}
-                  style={[styles.option, selected && styles.optionSelected]}
-                >
-                  <Text style={[styles.optionLabel, selected && styles.optionLabelSelected]}>
-                    {paymentMethodLabels[option]}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        {recordPayment.isError ? (
-          <Text style={styles.error}>Ödeme kaydedilemedi. Tekrar deneyin.</Text>
-        ) : null}
-
+    <BottomSheet
+      visible={target !== null}
+      onClose={close}
+      title="Ödeme al"
+      subtitle={
+        target
+          ? `${target.name} · kalan borç ${formatCurrency(Math.max(target.balanceDue, 0))}`
+          : undefined
+      }
+      footer={
         <Button
           label="Ödemeyi kaydet"
           onPress={() => {
-            if (!profile || !isValid) return;
+            if (!profile || !isValid || !target) return;
             recordPayment.mutate(
               {
                 clinicId: profile.clinic_id,
@@ -103,30 +66,46 @@ export function PaymentSheet({ patientId, target, onClose }: Props) {
           loading={recordPayment.isPending}
           fullWidth
         />
+      }
+    >
+      <TextField
+        label="Tutar"
+        value={amount}
+        onChangeText={setAmount}
+        keyboardType="decimal-pad"
+        placeholder={target ? String(Math.max(target.balanceDue, 0)) : '0'}
+      />
+
+      <View style={styles.field}>
+        <Text style={styles.label}>Ödeme yöntemi</Text>
+        <View style={styles.options}>
+          {METHODS.map((option) => {
+            const selected = method === option;
+            return (
+              <Pressable
+                key={option}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => setMethod(option)}
+                style={[styles.option, selected && styles.optionSelected]}
+              >
+                <Text style={[styles.optionLabel, selected && styles.optionLabelSelected]}>
+                  {paymentMethodLabels[option]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
-    </Modal>
+
+      {recordPayment.isError ? (
+        <Text style={styles.error}>Ödeme kaydedilemedi. Tekrar deneyin.</Text>
+      ) : null}
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(43,43,40,0.35)' },
-  sheet: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    padding: spacing.xl,
-    paddingBottom: spacing.xxxl,
-    gap: spacing.md,
-  },
-  grabber: {
-    alignSelf: 'center',
-    width: 36,
-    height: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.border,
-  },
-  title: { ...typography.h2, color: colors.text },
-  meta: { ...typography.caption, color: colors.textMuted },
   field: { gap: spacing.xs },
   label: { ...typography.bodyStrong, color: colors.text },
   options: { flexDirection: 'row', gap: spacing.xs },

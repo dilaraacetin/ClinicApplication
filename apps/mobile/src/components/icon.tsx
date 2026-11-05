@@ -19,6 +19,7 @@ export type IconName =
   | 'package'
   | 'note'
   | 'userPlus'
+  | 'userMinus'
   | 'reports'
   | 'bell'
   | 'hourglass'
@@ -32,6 +33,12 @@ export type IconName =
   | 'check'
   | 'plus'
   | 'chevron'
+  | 'arrowRight'
+  | 'send'
+  | 'mail'
+  | 'eye'
+  | 'eyeOff'
+  | 'keypad'
   | 'leaf';
 
 type IconProps = {
@@ -55,6 +62,7 @@ const paths: Record<IconName, string[]> = {
   package: ['M12 3l8 4.5v9L12 21l-8-4.5v-9z', 'M4 7.5l8 4.5 8-4.5', 'M12 12v9'],
   note: ['M6 3h8l4 4v14H6z', 'M14 3v4h4', 'M9 12h6', 'M9 16h4'],
   userPlus: ['M3.5 20c0-3.3 2.7-6 6-6s6 2.7 6 6', 'M18 9v6', 'M15 12h6'],
+  userMinus: ['M3.5 20c0-3.3 2.7-6 6-6s6 2.7 6 6', 'M15 12h6'],
   reports: ['M5 20V11', 'M10 20V5', 'M15 20v-6', 'M20 20v-9', 'M3 20h18'],
   bell: ['M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 1.5 5.5h-15S6 13 6 9z', 'M10 18.5a2 2 0 0 0 4 0'],
   hourglass: ['M7 3h10', 'M7 21h10', 'M7 3c0 4 5 5.2 5 9s-5 5-5 9', 'M17 3c0 4-5 5.2-5 9s5 5 5 9'],
@@ -68,6 +76,14 @@ const paths: Record<IconName, string[]> = {
   check: ['M5 12.5l4.5 4.5L19 7.5'],
   plus: ['M12 5v14', 'M5 12h14'],
   chevron: ['M9 5l7 7-7 7'],
+  arrowRight: ['M4 12h15', 'M13 6l6 6-6 6'],
+  send: ['M21 3L10.5 13.5', 'M21 3l-6.8 18-3.7-7.5L3 9.8 21 3z'],
+  mail: ['M3 6h18v12H3z', 'M3 7l9 6 9-6'],
+  eye: ['M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z'],
+  // A struck-through eye: the same shape with a slash, so the two toggle states
+  // read as one control rather than two different icons.
+  eyeOff: ['M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z', 'M4 20L20 4'],
+  keypad: [],
   leaf: ['M19 5c0 8-5.5 13-13 13 0-8 5.5-13 13-13z', 'M6 18c4-4 7-6 10-7'],
 };
 
@@ -86,8 +102,13 @@ const circles: Partial<Record<IconName, { cx: number; cy: number; r: number; w?:
     { cx: 10, cy: 16, r: 2.2 },
   ],
   userPlus: [{ cx: 9.5, cy: 8, r: 3.3 }],
+  userMinus: [{ cx: 9.5, cy: 8, r: 3.3 }],
   clock: [{ cx: 12, cy: 12, r: 8.5 }],
   search: [{ cx: 11, cy: 11, r: 6.5 }],
+  eye: [{ cx: 12, cy: 12, r: 2.6 }],
+  eyeOff: [{ cx: 12, cy: 12, r: 2.6 }],
+  // A 3x3 dot grid — the PIN pad.
+  keypad: [6, 12, 18].flatMap((cy) => [6, 12, 18].map((cx) => ({ cx, cy, r: 1.3 }))),
 };
 
 export function Icon({ name, size = 24, color }: IconProps) {

@@ -1,165 +1,95 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Avatar, Badge, Card, EmptyState, ErrorState, Screen, SkeletonList } from '@/components';
+import { StyleSheet, Text, View } from 'react-native';
+import { Badge, Card, Icon, Screen } from '@/components';
 import { ScreenHeader } from '@/components/screen-header';
-import { useSession, type Role } from '@/features/auth/session';
-import { useTeamProfiles, useUpdateProfile, type TeamProfile } from '@/features/settings/api';
+import type { Role } from '@/features/auth/session';
 import { roleLabels } from '@/lib/labels';
-import { colors, radius, spacing, tabBarHeight, typography } from '@/lib/theme';
+import { colors, spacing, typography } from '@/lib/theme';
 
+/**
+ * What each role can reach (docs/04 § 3.1).
+ *
+ * This screen no longer changes anything. Assigning a role belongs to the
+ * person it applies to, so it moved to the employee's own page; what is left
+ * here is the reference the manager checks before deciding which role to give
+ * someone — and a statement of where the rules actually live.
+ */
 const ROLES: Role[] = ['admin', 'therapist', 'receptionist'];
 
-const ROLE_SUMMARY: Record<Role, string> = {
-  admin: 'Her şeyi görür; ekip, mesai, raporlar ve tanımlar yalnızca bu rolde.',
+const SUMMARY: Record<Role, string> = {
+  admin: 'Her şeyi görür; ekip, mesai, raporlar ve klinik tanımları yalnızca bu rolde açılır.',
   therapist: 'Yalnızca kendi programını ve kendi hastalarını görür; seans notu yazar.',
-  receptionist: 'Randevu, hasta ve ödeme işlemleri; mesai ve rapor modülünü görmez.',
+  receptionist: 'Randevu, hasta kaydı ve ödeme işlemleri; mesai ve rapor modülünü görmez.',
 };
 
+/** Each line is a capability and the roles that have it. */
+const MATRIX: { label: string; roles: Role[] }[] = [
+  { label: 'Randevu oluşturma ve iptal', roles: ['admin', 'receptionist', 'therapist'] },
+  { label: 'Hasta kaydı açma ve düzenleme', roles: ['admin', 'receptionist', 'therapist'] },
+  { label: 'Ödeme alma ve paket satışı', roles: ['admin', 'receptionist'] },
+  { label: 'Seans notu yazma', roles: ['admin', 'therapist'] },
+  { label: 'Hasta geçmişi ve PDF raporu', roles: ['admin', 'therapist'] },
+  { label: 'Mesai ve ekstra mesai onayı', roles: ['admin'] },
+  { label: 'Gelir raporları', roles: ['admin'] },
+  { label: 'Ekip yönetimi ve klinik ayarları', roles: ['admin'] },
+  { label: 'Erişim kayıtları (audit)', roles: ['admin'] },
+];
+
 export default function RolesScreen() {
-  const { isAdmin, profile } = useSession();
-  const profiles = useTeamProfiles();
-
-  if (!isAdmin) {
-    return (
-      <Screen bottomInset={tabBarHeight}>
-        <ScreenHeader title="Roller ve erişim" />
-        <EmptyState
-          title="Bu bölüm yöneticiye açık"
-          description="Rolleri yalnızca klinik yöneticisi değiştirebilir."
-        />
-      </Screen>
-    );
-  }
-
   return (
-    <Screen bottomInset={tabBarHeight}>
+    <Screen safeAreaBottom={false}>
       <ScreenHeader title="Roller ve erişim" subtitle="Erişim veritabanı seviyesinde zorlanır" />
 
-      <Card tone="primary">
-        {ROLES.map((role) => (
-          <View key={role} style={styles.summaryRow}>
+      {ROLES.map((role) => (
+        <Card key={role}>
+          <View style={styles.roleHeader}>
             <Badge label={roleLabels[role]} variant="success" />
-            <Text style={styles.summaryText}>{ROLE_SUMMARY[role]}</Text>
+          </View>
+          <Text style={styles.summary}>{SUMMARY[role]}</Text>
+        </Card>
+      ))}
+
+      <Text style={styles.sectionTitle}>NE, KİME AÇIK</Text>
+      <Card>
+        {MATRIX.map((row, index) => (
+          <View
+            key={row.label}
+            style={[styles.matrixRow, index < MATRIX.length - 1 && styles.divider]}
+          >
+            <Text style={styles.capability}>{row.label}</Text>
+            <View style={styles.roleTags}>
+              {ROLES.filter((role) => row.roles.includes(role)).map((role) => (
+                <Text key={role} style={styles.roleTag}>
+                  {roleLabels[role]}
+                </Text>
+              ))}
+            </View>
           </View>
         ))}
       </Card>
 
-      {profiles.isPending ? (
-        <SkeletonList rows={4} rowHeight={110} />
-      ) : profiles.isError ? (
-        <ErrorState onRetry={() => void profiles.refetch()} />
-      ) : (
-        profiles.data.map((person) => (
-          <PersonCard
-            key={person.id}
-            person={person}
-            // Removing your own admin rights would lock you out of this screen.
-            isSelf={person.id === profile?.id}
-          />
-        ))
-      )}
+      <View style={styles.note}>
+        <Icon name="lock" size={14} color={colors.textMuted} />
+        <Text style={styles.noteText}>
+          Bu kurallar uygulamada değil veritabanında uygulanır. Uygulamayı değiştirmek ya da başka
+          bir istemci kullanmak erişimi genişletmez. Rol ataması Ayarlar &gt; Ekip yönetimi altında,
+          çalışanın kendi sayfasından yapılır.
+        </Text>
+      </View>
     </Screen>
   );
 }
 
-function PersonCard({ person, isSelf }: Readonly<{ person: TeamProfile; isSelf: boolean }>) {
-  const update = useUpdateProfile();
-
-  return (
-    <Card>
-      <View style={styles.personRow}>
-        <Avatar name={person.fullName} />
-        <View style={styles.personText}>
-          <Text style={styles.name}>{person.fullName}</Text>
-          <Text style={styles.meta} numberOfLines={1}>
-            {[person.title, person.employmentType === 'part_time' ? 'Yarı zamanlı' : 'Tam zamanlı']
-              .filter(Boolean)
-              .join(' · ')}
-          </Text>
-        </View>
-        {!person.isActive ? <Badge label="Pasif" variant="danger" /> : null}
-      </View>
-
-      <View style={styles.roleRow}>
-        {ROLES.map((role) => {
-          const selected = person.role === role;
-          const locked = isSelf && !selected;
-          return (
-            <Pressable
-              key={role}
-              accessibilityRole="button"
-              accessibilityState={{ selected, disabled: locked }}
-              disabled={locked || update.isPending}
-              onPress={() => update.mutate({ id: person.id, role })}
-              style={[
-                styles.roleChip,
-                selected && styles.roleChipSelected,
-                locked && styles.roleChipLocked,
-              ]}
-            >
-              <Text style={[styles.roleLabel, selected && styles.roleLabelSelected]}>
-                {roleLabels[role]}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {isSelf ? (
-        <Text style={styles.selfNote}>Kendi rolünüzü değiştiremezsiniz.</Text>
-      ) : (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => update.mutate({ id: person.id, isActive: !person.isActive })}
-          disabled={update.isPending}
-          style={styles.toggle}
-        >
-          <Text style={styles.toggleLabel}>
-            {person.isActive ? 'Hesabı pasife al' : 'Hesabı yeniden aktif et'}
-          </Text>
-        </Pressable>
-      )}
-
-      {update.isError ? (
-        <Text style={styles.error}>Değişiklik kaydedilemedi. Tekrar deneyin.</Text>
-      ) : null}
-    </Card>
-  );
-}
-
 const styles = StyleSheet.create({
-  summaryRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  summaryText: { ...typography.caption, color: colors.text, flex: 1 },
+  roleHeader: { flexDirection: 'row', marginBottom: spacing.sm },
+  summary: { ...typography.caption, color: colors.text },
 
-  personRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  personText: { flex: 1, gap: 2 },
-  name: { ...typography.h3, color: colors.text },
-  meta: { ...typography.caption, color: colors.textMuted },
+  sectionTitle: { ...typography.label, color: colors.textMuted, letterSpacing: 1 },
+  matrixRow: { paddingVertical: spacing.sm, gap: spacing.xs },
+  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  capability: { ...typography.body, color: colors.text },
+  roleTags: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  roleTag: { ...typography.label, color: colors.primary, fontWeight: '600' },
 
-  roleRow: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.md },
-  roleChip: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: spacing.sm,
-    borderRadius: radius.pill,
-    backgroundColor: colors.neutralSoft,
-  },
-  roleChipSelected: { backgroundColor: colors.primarySoft },
-  roleChipLocked: { opacity: 0.4 },
-  roleLabel: { ...typography.label, color: colors.textMuted },
-  roleLabelSelected: { color: colors.primary },
-
-  selfNote: {
-    ...typography.label,
-    color: colors.textMuted,
-    fontWeight: '400',
-    marginTop: spacing.md,
-  },
-  toggle: { marginTop: spacing.md },
-  toggleLabel: { ...typography.caption, color: colors.danger },
-  error: { ...typography.caption, color: colors.danger, marginTop: spacing.sm },
+  note: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' },
+  noteText: { ...typography.caption, color: colors.textMuted, flex: 1 },
 });

@@ -1,4 +1,4 @@
-import { forwardRef } from 'react';
+import { forwardRef, type ReactNode } from 'react';
 import {
   StyleSheet,
   Text,
@@ -8,6 +8,7 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
+import { Icon, type IconName } from './icon';
 import { colors, minTouchTarget, radius, spacing, typography } from '@/lib/theme';
 
 type TextFieldProps = TextInputProps & {
@@ -16,28 +17,48 @@ type TextFieldProps = TextInputProps & {
   hint?: string;
   error?: string | null;
   containerStyle?: StyleProp<ViewStyle>;
+  /** A muted glyph inside the field, at the start — the login screen's fields. */
+  leadingIcon?: IconName;
+  /** A control inside the field, at the end — the password reveal toggle. */
+  trailing?: ReactNode;
 };
 
 export const TextField = forwardRef<TextInput, TextFieldProps>(function TextField(
-  { label, hint, error, containerStyle, style, multiline, ...rest },
+  { label, hint, error, containerStyle, style, multiline, leadingIcon, trailing, ...rest },
   ref,
 ) {
+  const decorated = Boolean(leadingIcon || trailing);
+
+  const input = (
+    <TextInput
+      ref={ref}
+      multiline={multiline}
+      placeholderTextColor={colors.textMuted}
+      style={[
+        // With decorations the frame moves to the row, so the input itself
+        // must not draw a second border inside it.
+        decorated ? styles.bareInput : styles.input,
+        multiline && styles.multiline,
+        !decorated && Boolean(error) && styles.inputError,
+        style,
+      ]}
+      {...rest}
+    />
+  );
+
   return (
     <View style={[styles.container, containerStyle]}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}
-      <TextInput
-        ref={ref}
-        multiline={multiline}
-        placeholderTextColor={colors.textMuted}
-        style={[
-          styles.input,
-          multiline && styles.multiline,
-          Boolean(error) && styles.inputError,
-          style,
-        ]}
-        {...rest}
-      />
+      {decorated ? (
+        <View style={[styles.row, Boolean(error) && styles.inputError]}>
+          {leadingIcon ? <Icon name={leadingIcon} size={18} color={colors.textMuted} /> : null}
+          {input}
+          {trailing}
+        </View>
+      ) : (
+        input
+      )}
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>
   );
@@ -62,6 +83,23 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    ...typography.body,
+    color: colors.text,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: minTouchTarget,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+  },
+  bareInput: {
+    flex: 1,
     paddingVertical: spacing.sm,
     ...typography.body,
     color: colors.text,

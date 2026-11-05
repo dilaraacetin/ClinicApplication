@@ -14,11 +14,16 @@ import { useRooms } from '@/features/clinic/api';
 import { usePatients, useTherapists } from '@/features/patients/api';
 import { TextField } from '@/components/text-field';
 import { fromDateKey, toDateKey, weekDays } from '@/lib/dates';
-import { formatDateShort } from '@/lib/format';
+import { formatDateShort, formatDuration } from '@/lib/format';
 import { colors, radius, spacing, typography } from '@/lib/theme';
 import { useDebounced } from '@/lib/use-debounced';
 
-const DURATIONS = [30, 45, 60, 90];
+/** The clinic books on the half hour, 08:00 to 21:00. */
+const SLOT_MINUTES = 30;
+const DAY_START = 8 * 60;
+const DAY_END = 21 * 60;
+/** Used when a new start time has to propose an end. */
+const DEFAULT_DURATION = 60;
 /** 0 = Sunday, matching Postgres `extract(dow)`. Displayed Monday-first. */
 const WEEKDAY_OPTIONS = [
   { value: 1, label: 'Pzt' },
@@ -48,10 +53,14 @@ export default function NewAppointmentScreen() {
   const [date, setDate] = useState<Date>(() =>
     params.date ? fromDateKey(params.date) : new Date(),
   );
-  const [minutes, setMinutes] = useState<number>(() =>
+  const [startMinutes, setStartMinutes] = useState<number>(() =>
     params.minutes ? Number(params.minutes) : 10 * 60,
   );
-  const [duration, setDuration] = useState(60);
+  const [endMinutes, setEndMinutes] = useState<number>(
+    () => (params.minutes ? Number(params.minutes) : 10 * 60) + DEFAULT_DURATION,
+  );
+  /** Which end of the range the slot list is currently setting. */
+  const [editing, setEditing] = useState<'start' | 'end'>('start');
   const [weekdays, setWeekdays] = useState<number[]>([]);
   const [occurrences, setOccurrences] = useState('1');
 
@@ -64,11 +73,37 @@ export default function NewAppointmentScreen() {
     [patients.data, patientId],
   );
 
-  const timeSlots = useMemo(() => Array.from({ length: 26 }, (_, i) => 8 * 60 + i * 30), []);
+  const timeSlots = useMemo(
+    () =>
+      Array.from(
+        { length: (DAY_END - DAY_START) / SLOT_MINUTES + 1 },
+        (_, i) => DAY_START + i * SLOT_MINUTES,
+      ),
+    [],
+  );
+
+  const duration = endMinutes - startMinutes;
+
+  /**
+   * Picking a start also picks an end: the appointment keeps the length it
+   * already had, so choosing a time is one tap rather than two.
+   */
+  function selectStart(slot: number) {
+    setStartMinutes(slot);
+    const kept = Math.max(duration, SLOT_MINUTES);
+    setEndMinutes(Math.min(slot + kept, DAY_END));
+    // The end is usually right; offer it for adjustment rather than forcing it.
+    setEditing('end');
+  }
+
+  function selectEnd(slot: number) {
+    if (slot <= startMinutes) return;
+    setEndMinutes(slot);
+  }
 
   const repeatCount = Math.max(1, Math.min(Number(occurrences) || 1, 52));
   const isRepeating = weekdays.length > 0 && repeatCount > 1;
-  const canSubmit = Boolean(patientId && therapistId && roomId && profile);
+  const canSubmit = Boolean(patientId && therapistId && roomId && profile && duration > 0);
   const isPending = createOne.isPending || createSeries.isPending;
 
   const conflictMessage =
@@ -76,7 +111,7 @@ export default function NewAppointmentScreen() {
 
   function startDateTime(): Date {
     const value = new Date(date);
-    value.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
+    value.setHours(Math.floor(startMinutes / 60), startMinutes % 60, 0, 0);
     return value;
   }
 
@@ -91,7 +126,7 @@ export default function NewAppointmentScreen() {
           therapistId,
           roomId,
           startDate: toDateKey(date),
-          time: `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`,
+          time: formatSlot(startMinutes),
           durationMinutes: duration,
           weekdays,
           occurrences: repeatCount,
@@ -242,41 +277,57 @@ export default function NewAppointmentScreen() {
           <Text style={styles.nextWeekLabel}>Sonraki hafta ›</Text>
         </Pressable>
 
-        <Text style={[styles.label, styles.labelSpaced]}>Saat</Text>
+        <Text style={[styles.label, styles.labelSpaced]}>Saat aralığı</Text>
+
+        {/* The range reads as one sentence: start → end, with its length. */}
+        <View style={styles.rangeRow}>
+          <RangeField
+            caption="Başlangıç"
+            value={formatSlot(startMinutes)}
+            active={editing === 'start'}
+            onPress={() => setEditing('start')}
+          />
+          <Text style={styles.rangeArrow}>→</Text>
+          <RangeField
+            caption="Bitiş"
+            value={formatSlot(endMinutes)}
+            active={editing === 'end'}
+            onPress={() => setEditing('end')}
+          />
+        </View>
+        <Text style={styles.rangeDuration}>{formatDuration(duration)}</Text>
+
         <View style={styles.options}>
           {timeSlots.map((slot) => {
-            const selected = minutes === slot;
-            const label = `${String(Math.floor(slot / 60)).padStart(2, '0')}:${String(slot % 60).padStart(2, '0')}`;
+            const isStart = editing === 'start';
+            const selected = isStart ? startMinutes === slot : endMinutes === slot;
+            // An end before the start is not a range; those slots stay out.
+            const disabled = !isStart && slot <= startMinutes;
+            // Everything between the two ends is shown as part of the range.
+            const inRange = slot > startMinutes && slot < endMinutes;
+
             return (
               <Pressable
                 key={slot}
                 accessibilityRole="button"
-                accessibilityState={{ selected }}
-                onPress={() => setMinutes(slot)}
-                style={[styles.option, selected && styles.optionSelected]}
+                accessibilityState={{ selected, disabled }}
+                disabled={disabled}
+                onPress={() => (isStart ? selectStart(slot) : selectEnd(slot))}
+                style={[
+                  styles.option,
+                  inRange && styles.optionInRange,
+                  selected && styles.optionSelected,
+                  disabled && styles.optionDisabled,
+                ]}
               >
-                <Text style={[styles.optionLabel, selected && styles.optionLabelSelected]}>
-                  {label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Text style={[styles.label, styles.labelSpaced]}>Süre</Text>
-        <View style={styles.options}>
-          {DURATIONS.map((value) => {
-            const selected = duration === value;
-            return (
-              <Pressable
-                key={value}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                onPress={() => setDuration(value)}
-                style={[styles.option, selected && styles.optionSelected]}
-              >
-                <Text style={[styles.optionLabel, selected && styles.optionLabelSelected]}>
-                  {value} dk
+                <Text
+                  style={[
+                    styles.optionLabel,
+                    inRange && styles.optionLabelInRange,
+                    selected && styles.optionLabelSelected,
+                  ]}
+                >
+                  {formatSlot(slot)}
                 </Text>
               </Pressable>
             );
@@ -359,6 +410,32 @@ export default function NewAppointmentScreen() {
   );
 }
 
+/** One end of the range: a caption, the time, and whether the list is setting it. */
+function RangeField({
+  caption,
+  value,
+  active,
+  onPress,
+}: Readonly<{ caption: string; value: string; active: boolean; onPress: () => void }>) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${caption} ${value}`}
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      style={[styles.rangeField, active && styles.rangeFieldActive]}
+    >
+      <Text style={styles.rangeCaption}>{caption}</Text>
+      <Text style={[styles.rangeValue, active && styles.rangeValueActive]}>{value}</Text>
+    </Pressable>
+  );
+}
+
+/** `09:30` */
+function formatSlot(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
 /** A patient with no sessions left needs a package before the session can be deducted. */
 function PackageNotice({
   patient,
@@ -402,6 +479,32 @@ const styles = StyleSheet.create({
   searchField: { marginTop: spacing.sm },
 
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.sm },
+  optionInRange: { backgroundColor: colors.primarySoft },
+  optionLabelInRange: { color: colors.primary },
+  optionDisabled: { opacity: 0.35 },
+
+  rangeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  rangeField: {
+    flex: 1,
+    gap: 2,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  rangeFieldActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+  rangeCaption: { ...typography.label, color: colors.textMuted, fontWeight: '400' },
+  rangeValue: { ...typography.h2, color: colors.text },
+  rangeValueActive: { color: colors.primary },
+  rangeArrow: { ...typography.h3, color: colors.textMuted },
+  rangeDuration: { ...typography.caption, color: colors.textMuted, marginTop: spacing.sm },
   option: {
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,

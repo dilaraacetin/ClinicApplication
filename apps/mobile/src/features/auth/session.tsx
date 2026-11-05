@@ -9,6 +9,8 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { env } from '@/lib/env';
+import { unregisterPush } from '@/features/notifications/push';
+import { parkToken } from '@/lib/quick-login';
 import { supabase } from '@/lib/supabase';
 
 export type Role = 'admin' | 'therapist' | 'receptionist';
@@ -108,7 +110,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       role: profile?.role ?? null,
       isAdmin: profile?.role === 'admin',
       signOut: async () => {
-        await supabase.auth.signOut();
+        // Before the session goes: with it gone, RLS would refuse the delete
+        // and the next person on this device would get the previous account's
+        // pushes (docs/05 § 4, criterion 6).
+        await unregisterPush();
+        // If this device has a quick-login PIN, the current refresh token is
+        // parked behind it before the session is torn down. The sign-out then
+        // has to be `local`: the default revokes every refresh token for the
+        // user server-side, which would leave the PIN unlocking nothing.
+        const parked = session?.refresh_token ? await parkToken(session.refresh_token) : false;
+        await supabase.auth.signOut(parked ? { scope: 'local' } : undefined);
       },
     }),
     [session, profile, isLoading],

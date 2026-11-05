@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { Animated, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Button } from './button';
+import { Icon, type IconName } from './icon';
 import { colors, radius, spacing, typography } from '@/lib/theme';
 
 type SkeletonListProps = {
@@ -38,6 +39,8 @@ export function SkeletonList({ rows = 4, rowHeight = 64, style }: SkeletonListPr
 }
 
 type EmptyStateProps = {
+  /** A large muted glyph above the title; the notification list uses a bell. */
+  icon?: IconName;
   title: string;
   /** Short description telling the user what to do next. */
   description?: string;
@@ -45,9 +48,14 @@ type EmptyStateProps = {
   onAction?: () => void;
 };
 
-export function EmptyState({ title, description, actionLabel, onAction }: EmptyStateProps) {
+export function EmptyState({ icon, title, description, actionLabel, onAction }: EmptyStateProps) {
   return (
     <View style={styles.centered}>
+      {icon ? (
+        <View style={styles.emptyIcon}>
+          <Icon name={icon} size={36} color={colors.textMuted} />
+        </View>
+      ) : null}
       <Text style={styles.title}>{title}</Text>
       {description ? <Text style={styles.description}>{description}</Text> : null}
       {actionLabel && onAction ? (
@@ -92,6 +100,15 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xxxl,
     paddingHorizontal: spacing.xl,
     gap: spacing.sm,
+  },
+  emptyIcon: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: colors.neutralSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.sm,
   },
   title: {
     ...typography.h3,

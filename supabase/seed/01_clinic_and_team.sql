@@ -17,8 +17,9 @@
 -- ===========================================================================
 
 -- --- Clinic ----------------------------------------------------------------
-insert into public.clinics (id, name, timezone) values
-  ('c1111111-1111-1111-1111-111111111111', 'Denge Fizyoterapi & Reformer', 'Europe/Istanbul');
+insert into public.clinics (id, name, timezone, address, phone) values
+  ('c1111111-1111-1111-1111-111111111111', 'Denge Fizyoterapi & Reformer', 'Europe/Istanbul',
+   'Caferağa Mah. Moda Cad. No 12/3, Kadıköy / İstanbul', '0216 330 14 40');
 
 -- --- Users -----------------------------------------------------------------
 -- auth.users rows are written directly, along with an auth.identities row so
@@ -61,6 +62,8 @@ begin
   end loop;
 end $$;
 
+-- `activated_at` is set below rather than left null: these are people already
+-- working at the clinic, not outstanding invitations (docs/04 § 2).
 insert into public.profiles
   (id, user_id, clinic_id, full_name, role, title, employment_type)
 values
@@ -76,6 +79,8 @@ values
    'c1111111-1111-1111-1111-111111111111', 'Ayşe Tan', 'therapist', 'Reformer eğitmeni', 'part_time'),
   ('b0000000-0000-0000-0000-000000000006', 'a0000000-0000-0000-0000-000000000006',
    'c1111111-1111-1111-1111-111111111111', 'Merve Şahin', 'receptionist', 'Resepsiyon', 'full_time');
+
+update public.profiles set activated_at = created_at;
 
 -- --- Floors and rooms ------------------------------------------------------
 -- Floor 1: 2 rooms, floor 2: 3 rooms. K2·S3 is the physiotherapy room.

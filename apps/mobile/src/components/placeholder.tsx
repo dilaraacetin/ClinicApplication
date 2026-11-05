@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Badge } from './badge';
 import { Card } from './card';
 import { Screen } from './screen';
-import { colors, spacing, tabBarHeight, typography } from '@/lib/theme';
+import { colors, spacing, typography } from '@/lib/theme';
 
 type PlaceholderProps = {
   title: string;
@@ -15,7 +15,7 @@ type PlaceholderProps = {
 /** Phase 0 stub screen. Exists so routing and navigation work; replaced when its phase lands. */
 export function Placeholder({ title, phase, summary }: PlaceholderProps) {
   return (
-    <Screen bottomInset={tabBarHeight}>
+    <Screen safeAreaBottom={false}>
       <View style={styles.header}>
         <Text style={styles.title}>{title}</Text>
         <Badge label={phase} variant="neutral" />

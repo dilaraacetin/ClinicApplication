@@ -11,7 +11,7 @@ import { groupByFloor, useRooms, type Room } from '@/features/clinic/api';
 import { isSameDay, minutesSinceMidnight, toDateKey, weekDays } from '@/lib/dates';
 import { formatTime } from '@/lib/format';
 import { pastelFor } from '@/lib/palette';
-import { colors, radius, spacing, tabBarHeight, typography } from '@/lib/theme';
+import { colors, radius, spacing, typography } from '@/lib/theme';
 
 /** Grid geometry: 30-minute rows between 08:00 and 21:00. */
 const START_HOUR = 8;
@@ -56,7 +56,7 @@ export default function CalendarScreen() {
   const showsNowLine = isSameDay(selected, new Date());
 
   return (
-    <Screen scroll={false} bottomInset={tabBarHeight} contentStyle={styles.screen}>
+    <Screen scroll={false} safeAreaBottom={false} contentStyle={styles.screen}>
       {/* Title row */}
       <View style={styles.headerRow}>
         <Text style={styles.title}>Takvim</Text>

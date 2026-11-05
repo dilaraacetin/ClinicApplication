@@ -12,18 +12,8 @@ import {
   type WorkSchedule,
 } from '@/features/settings/api';
 import { formatDuration } from '@/lib/format';
-import { colors, radius, spacing, tabBarHeight, typography } from '@/lib/theme';
-
-/** Monday first for reading; the value is Postgres's `extract(dow)`. */
-const WEEKDAYS = [
-  { value: 1, label: 'Pazartesi', short: 'Pzt' },
-  { value: 2, label: 'Salı', short: 'Sal' },
-  { value: 3, label: 'Çarşamba', short: 'Çar' },
-  { value: 4, label: 'Perşembe', short: 'Per' },
-  { value: 5, label: 'Cuma', short: 'Cum' },
-  { value: 6, label: 'Cumartesi', short: 'Cmt' },
-  { value: 0, label: 'Pazar', short: 'Paz' },
-];
+import { weekdays as WEEKDAYS } from '@/lib/labels';
+import { colors, radius, spacing, typography } from '@/lib/theme';
 
 export default function SchedulesScreen() {
   const { isAdmin } = useSession();
@@ -42,7 +32,7 @@ export default function SchedulesScreen() {
 
   if (!isAdmin) {
     return (
-      <Screen bottomInset={tabBarHeight}>
+      <Screen safeAreaBottom={false}>
         <ScreenHeader title="Çalışma planları" />
         <EmptyState
           title="Bu bölüm yöneticiye açık"
@@ -53,7 +43,7 @@ export default function SchedulesScreen() {
   }
 
   return (
-    <Screen bottomInset={tabBarHeight}>
+    <Screen safeAreaBottom={false}>
       <ScreenHeader
         title="Çalışma planları"
         subtitle="Plan bitişinden sonraki seanslar ekstra mesai sayılır"

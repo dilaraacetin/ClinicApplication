@@ -39,6 +39,13 @@ export const colors = {
   chartTrack: '#CFCFC8',
   /** Text drawn on coral/teal buttons */
   onAccent: '#FFFFFF',
+  /** Secondary text on a dark teal surface — the notification preview's footer */
+  onAccentMuted: '#B7D2CD',
+  /**
+   * Deep teal, used only where the app imitates something outside itself: the
+   * lock screen in the notification preview. Not a UI surface.
+   */
+  primaryDark: '#1E3B37',
 } as const;
 
 export type ColorName = keyof typeof colors;

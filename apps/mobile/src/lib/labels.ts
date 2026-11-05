@@ -4,7 +4,7 @@ import type { Role } from '@/features/auth/session';
 export const roleLabels: Record<Role, string> = {
   admin: 'Yönetici',
   therapist: 'Terapist',
-  receptionist: 'Resepsiyon',
+  receptionist: 'Resepsiyonist',
 };
 
 export const appointmentStatusLabels: Record<string, string> = {
@@ -44,3 +44,14 @@ export const assessmentFields = [
 export const assessmentLabels: Record<string, string> = Object.fromEntries(
   assessmentFields.map((field) => [field.key, field.label]),
 );
+
+/** Monday first for reading; the value is Postgres's `extract(dow)`. */
+export const weekdays = [
+  { value: 1, label: 'Pazartesi', short: 'Pzt' },
+  { value: 2, label: 'Salı', short: 'Sal' },
+  { value: 3, label: 'Çarşamba', short: 'Çar' },
+  { value: 4, label: 'Perşembe', short: 'Per' },
+  { value: 5, label: 'Cuma', short: 'Cum' },
+  { value: 6, label: 'Cumartesi', short: 'Cmt' },
+  { value: 0, label: 'Pazar', short: 'Paz' },
+] as const;

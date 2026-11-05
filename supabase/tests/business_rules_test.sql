@@ -11,7 +11,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(18);
+select plan(20);
 
 -- ---------------------------------------------------------------------------
 -- 1) Finalising a session note decrements the package and completes the appointment
@@ -245,6 +245,40 @@ select throws_ok(
   '23P01',
   null,
   'A third concurrent session is rejected once capacity is reached'
+);
+
+-- ---------------------------------------------------------------------------
+-- 6b) A therapist is capacity 1, whatever the room holds
+--
+-- The room rule counts seats; the therapist rule does not, and must not. The
+-- dashboard relies on this: a therapist only ever sees their own appointments,
+-- so "the session in progress" is unambiguous for them and the app can jump
+-- straight to it instead of asking which one.
+-- ---------------------------------------------------------------------------
+select lives_ok(
+  $$ insert into public.appointments
+       (clinic_id, patient_id, therapist_id, room_id, starts_at, ends_at)
+     values ('c1111111-1111-1111-1111-111111111111',
+             '11110000-0000-0000-0000-000000000013',
+             'b0000000-0000-0000-0000-000000000004',
+             'e0000000-0000-0000-0000-000000000021',
+             (current_date + 30 + time '15:00') at time zone 'Europe/Istanbul',
+             (current_date + 30 + time '16:00') at time zone 'Europe/Istanbul') $$,
+  'A therapist can be booked into a free slot'
+);
+
+select throws_ok(
+  $$ insert into public.appointments
+       (clinic_id, patient_id, therapist_id, room_id, starts_at, ends_at)
+     values ('c1111111-1111-1111-1111-111111111111',
+             '11110000-0000-0000-0000-000000000014',
+             'b0000000-0000-0000-0000-000000000004',
+             'e0000000-0000-0000-0000-000000000022',
+             (current_date + 30 + time '15:00') at time zone 'Europe/Istanbul',
+             (current_date + 30 + time '16:00') at time zone 'Europe/Istanbul') $$,
+  '23P01',
+  null,
+  'The same therapist cannot run two sessions at once, even in different rooms'
 );
 
 -- ---------------------------------------------------------------------------
