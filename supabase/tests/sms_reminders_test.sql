@@ -12,7 +12,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(45);
+select plan(51);
 
 -- ---------------------------------------------------------------------------
 -- 1) Phone masking
@@ -527,6 +527,75 @@ select is(
   (select password from public.clinic_sms_config('c1111111-1111-1111-1111-111111111111')),
   'CokGizli123',
   'The sender can decrypt the clinic''s password'
+);
+
+-- ---------------------------------------------------------------------------
+-- 11) Rotating and deleting the account (findings B11 and B9)
+--
+-- Both of these paths were broken, and neither had a test, which is how they
+-- stayed broken. B9 in particular had never run to completion even once.
+-- ---------------------------------------------------------------------------
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}';
+
+-- B11: a second save has to take the update branch. Before the per-clinic lock
+-- in 20261106100000, two devices saving for the FIRST time could both find no
+-- secret and both call vault.create_secret, and the loser saw a raw
+-- `duplicate key value violates unique constraint "secrets_name_idx"`. The
+-- single-session case asserted here is the half a test can reach; the race
+-- itself is in supabase/tests/concurrency/.
+select lives_ok(
+  $$ select public.set_clinic_sms_credentials('netgsm', 'klinik_api', 'YeniSifre456', 'DENGE') $$,
+  'Saving the account again rotates the password instead of failing'
+);
+
+reset role;
+set local role service_role;
+
+select is(
+  (select password from public.clinic_sms_config('c1111111-1111-1111-1111-111111111111')),
+  'YeniSifre456',
+  'Rotating replaces the stored password'
+);
+
+select is(
+  (select count(*)::int from vault.secrets
+   where name = 'clinic_sms_password:c1111111-1111-1111-1111-111111111111'),
+  1,
+  'Rotating leaves one Vault entry, so an old password cannot linger'
+);
+
+-- B9: the delete path. Until 20261106100000 this raised
+-- `42702 column reference "secret" is ambiguous`, because the function's own
+-- `secret` variable collided with vault.secrets.secret. It went unseen for two
+-- reasons: no test called the function, and PL/pgSQL only parses a statement
+-- when it first executes — the broken line sits inside `if secret is not null`,
+-- so a clinic with no stored password ran the function happily. That is why
+-- this test stores a password first.
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}';
+
+select lives_ok(
+  $$ select public.clear_clinic_sms_credentials() $$,
+  'An admin can delete the clinic''s SMS account'
+);
+
+select is(
+  (select configured from public.clinic_sms_status()),
+  false,
+  'The account reads as unconfigured once deleted'
+);
+
+reset role;
+set local role service_role;
+
+select is(
+  (select count(*)::int from vault.secrets
+   where name = 'clinic_sms_password:c1111111-1111-1111-1111-111111111111'),
+  0,
+  'Deleting the account also removes the password from Vault'
 );
 
 select * from finish();

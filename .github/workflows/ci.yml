@@ -62,6 +62,13 @@ jobs:
       - name: pgTAP tests
         run: supabase test db
 
+      # pgTAP runs one session inside one transaction, so it cannot see a rule
+      # that holds for one caller and breaks for two. Findings B1, B10 and B11
+      # were all of that kind and all passed the suite above while broken. This
+      # step opens real connections in parallel instead.
+      - name: Concurrency checks
+        run: python3 supabase/tests/concurrency/run_concurrency_checks.py
+
       - name: Are the generated types in sync with the schema?
         run: |
           supabase gen types typescript --local > /tmp/database.types.ts
