@@ -69,7 +69,7 @@ export default function NewAppointmentScreen() {
   const [skipped, setSkipped] = useState<string[] | null>(null);
 
   const selectedPatient = useMemo(
-    () => (patients.data ?? []).find((patient) => patient.id === patientId) ?? null,
+    () => (patients.data?.patients ?? []).find((patient) => patient.id === patientId) ?? null,
     [patients.data, patientId],
   );
 
@@ -180,7 +180,7 @@ export default function NewAppointmentScreen() {
           <SkeletonList rows={2} rowHeight={40} />
         ) : (
           <View style={styles.options}>
-            {(patients.data ?? []).slice(0, 8).map((patient) => {
+            {(patients.data?.patients ?? []).slice(0, 8).map((patient) => {
               const selected = patientId === patient.id;
               return (
                 <Pressable
