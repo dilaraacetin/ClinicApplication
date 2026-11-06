@@ -10,7 +10,7 @@ npm run db:test      # supabase test db
 | `business_rules_test.sql`    | Package decrement, appointment completion, overtime generation, read auditing, recurring appointment series             |
 | `function_grants_test.sql`   | Which `security definer` functions an unauthenticated or logged-in caller may execute, against an explicit allowlist    |
 | `notifications_test.sql`     | The notification catalogue, that no push can carry a patient's name, preferences, and the push queue                    |
-| `sms_reminders_test.sql`     | The reminder privacy rule, quotas and opt-out, delivery reports, and the clinic's own SMS account                        |
+| `sms_reminders_test.sql`     | The reminder privacy rule, quotas and opt-out, delivery reports, and the clinic's own SMS account                       |
 | `team_management_test.sql`   | Invitation, roles, deactivation, and the rule that a clinic always keeps an admin                                       |
 | `team_and_settings_test.sql` | The weekly figures behind the therapist chart, overtime approval, and admin-only settings writes                        |
 | `timeline_export_test.sql`   | Patient timeline, measurements, and report export numbering                                                             |

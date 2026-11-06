@@ -12,25 +12,33 @@ non-zero if a check fails, and runs in CI next to `supabase test db`.
 pgTAP runs in **one session inside one transaction**. That is the right shape
 for almost everything — a rule either rejects a bad write or it does not — but
 it cannot express a second caller, and a rule that reads state before deciding
-can only be wrong when there *is* a second caller.
+can only be wrong when there _is_ a second caller.
 
-Three findings in `docs/test-raporu-2026-10-02.md` were of exactly that kind:
+Several findings in `docs/test-raporu-2026-10-02.md` were of exactly that kind:
 
-| Finding | The rule | What two callers did to it |
-| --- | --- | --- |
-| B1 | a clinic keeps at least one admin | both counted, both saw one admin left, both committed — zero admins |
-| B10 | each PDF export gets its own report number | five exports read `count(*)` together and all printed `-R01` |
-| B11 | a clinic has one SMS password in Vault | both found no secret, both created one, the second hit the unique name |
+| Finding | The rule                                   | What two callers did to it                                                   |
+| ------- | ------------------------------------------ | ---------------------------------------------------------------------------- |
+| B1      | a clinic keeps at least one admin          | both counted, both saw one admin left, both committed — zero admins          |
+| B7a     | one payment is recorded once               | a retried write whose response was lost recorded the payment a second time   |
+| B7b     | payments do not exceed the package price   | two partial payments each read a total that did not include the other        |
+| B8      | a cancelled appointment costs no session   | cancelling and finalising a note both succeeded, and a paid session was lost |
+| B10     | each PDF export gets its own report number | five exports read `count(*)` together and all printed `-R01`                 |
+| B11     | a clinic has one SMS password in Vault     | both found no secret, both created one, the second hit the unique name       |
 
-All three passed the entire pgTAP suite while broken. B1 left a clinic unable
-to manage its own team, with no way back that does not involve direct database
-access.
+Every one of them passed the entire pgTAP suite while broken. B1 left a clinic
+unable to manage its own team, with no way back that does not involve direct
+database access. B7 and B8 left money and paid sessions quietly wrong, which
+nobody notices until a patient disputes a balance months later.
+
+B7a is the one worth reading twice, because it needs no second user at all:
+the mobile client retries a failed write once (`mutations: { retry: 1 }`), so
+a lost response over the clinic's wifi was enough.
 
 ## How the race is made deterministic
 
 Firing requests at once and hoping they collide produces a test that passes by
 luck — the original report saw B1 fail 13 times in 15, which also means it
-*passed* twice without being fixed. So each transaction here does its write and
+_passed_ twice without being fixed. So each transaction here does its write and
 then waits before committing:
 
 ```sql
@@ -42,7 +50,7 @@ commit;
 
 Every transaction is inside the dangerous window simultaneously, so an
 unguarded rule fails on every run. With the per-clinic lock in place, the
-second transaction blocks *inside the trigger* until the first commits, then
+second transaction blocks _inside the trigger_ until the first commits, then
 re-reads under a fresh `READ COMMITTED` snapshot and refuses correctly.
 
 This is worth stating plainly: **the fixes depend on `READ COMMITTED`**, which
@@ -67,9 +75,9 @@ the pgTAP suite asserts against. Teardown runs even when a check fails, and
 Two things about teardown are not obvious, and both are explained at the
 function:
 
-* `profiles.clinic_id` is `ON DELETE RESTRICT`, so profiles go before the clinic.
-* A clinic cannot be deleted while its audit trigger is live — the trigger
-  writes an audit row *for* the delete, that row carries the `clinic_id`, and
+- `profiles.clinic_id` is `ON DELETE RESTRICT`, so profiles go before the clinic.
+- A clinic cannot be deleted while its audit trigger is live — the trigger
+  writes an audit row _for_ the delete, that row carries the `clinic_id`, and
   `audit_logs.clinic_id` references `clinics`. Nothing in the app deletes a
   clinic, so this is only a fixture problem today; it stops being one if tenant
   offboarding is ever needed, which a KVKK erasure request can force.

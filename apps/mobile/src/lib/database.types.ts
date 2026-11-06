@@ -9,6 +9,7 @@ export type Database = {
                   Row: {
                     "cancelled_reason": string | null,"clinic_id": string,"created_at": string,"created_by": string | null,"ends_at": string,"id": string,"patient_id": string,"recurrence_group_id": string | null,"room_id": string,"starts_at": string,"status": string,"therapist_id": string,"updated_at": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "cancelled_reason"?: string | null,"clinic_id": string,"created_at"?: string,"created_by"?: string | null,"ends_at": string,"id"?: string,"patient_id": string,"recurrence_group_id"?: string | null,"room_id": string,"starts_at": string,"status"?: string,"therapist_id": string,"updated_at"?: string
                   }
@@ -64,6 +65,7 @@ isOneToOne: false
                   Row: {
                     "action": string,"actor_id": string | null,"at": string,"clinic_id": string,"entity": string,"entity_id": string | null,"id": number,"meta": Json | null
                   }
+                  ComputedFields: never
                   Insert: {
                     "action": string,"actor_id"?: string | null,"at"?: string,"clinic_id": string,"entity": string,"entity_id"?: string | null,"id"?: never,"meta"?: Json | null
                   }
@@ -89,6 +91,7 @@ isOneToOne: false
                   Row: {
                     "clinic_id": string,"password_secret_id": string,"provider": string,"sender": string,"updated_at": string,"updated_by": string | null,"username": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "clinic_id": string,"password_secret_id": string,"provider": string,"sender": string,"updated_at"?: string,"updated_by"?: string | null,"username": string
                   }
@@ -114,6 +117,7 @@ isOneToOne: false
                   Row: {
                     "address": string | null,"created_at": string,"id": string,"name": string,"phone": string | null,"sms_daily_limit": number,"sms_monthly_limit": number,"timezone": string,"updated_at": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "address"?: string | null,"created_at"?: string,"id"?: string,"name": string,"phone"?: string | null,"sms_daily_limit"?: number,"sms_monthly_limit"?: number,"timezone"?: string,"updated_at"?: string
                   }
@@ -127,6 +131,7 @@ isOneToOne: false
                   Row: {
                     "created_at": string,"expo_push_token": string,"id": string,"last_seen_at": string,"platform": string,"user_id": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "created_at"?: string,"expo_push_token": string,"id"?: string,"last_seen_at"?: string,"platform": string,"user_id": string
                   }
@@ -140,6 +145,7 @@ isOneToOne: false
                   Row: {
                     "clinic_id": string,"created_at": string,"id": string,"name": string,"sort_order": number,"updated_at": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "clinic_id": string,"created_at"?: string,"id"?: string,"name": string,"sort_order"?: number,"updated_at"?: string
                   }
@@ -159,6 +165,7 @@ isOneToOne: false
                   Row: {
                     "author_id": string,"clinic_id": string,"content": string,"created_at": string,"id": string,"session_note_id": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "author_id": string,"clinic_id": string,"content": string,"created_at"?: string,"id"?: string,"session_note_id": string
                   }
@@ -190,6 +197,7 @@ isOneToOne: false
                   Row: {
                     "enabled": boolean,"profile_id": string,"type": string,"updated_at": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "enabled"?: boolean,"profile_id": string,"type": string,"updated_at"?: string
                   }
@@ -215,6 +223,7 @@ isOneToOne: false
                   Row: {
                     "audience": string,"description": string,"label": string,"push_body": string,"push_title": string,"sort_order": number,"type": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "audience": string,"description": string,"label": string,"push_body": string,"push_title"?: string,"sort_order": number,"type": string
                   }
@@ -228,6 +237,7 @@ isOneToOne: false
                   Row: {
                     "body": string,"clinic_id": string,"created_at": string,"dedupe_key": string | null,"deep_link": string | null,"id": string,"pushed_at": string | null,"read_at": string | null,"recipient_id": string,"title": string,"type": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "body": string,"clinic_id": string,"created_at"?: string,"dedupe_key"?: string | null,"deep_link"?: string | null,"id"?: string,"pushed_at"?: string | null,"read_at"?: string | null,"recipient_id": string,"title": string,"type": string
                   }
@@ -259,6 +269,7 @@ isOneToOne: false
                   Row: {
                     "approved_at": string | null,"approved_by": string | null,"clinic_id": string,"created_at": string,"description": string | null,"id": string,"minutes": number,"source_appointment_id": string | null,"status": string,"therapist_id": string,"updated_at": string,"work_date": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "approved_at"?: string | null,"approved_by"?: string | null,"clinic_id": string,"created_at"?: string,"description"?: string | null,"id"?: string,"minutes": number,"source_appointment_id"?: string | null,"status"?: string,"therapist_id": string,"updated_at"?: string,"work_date": string
                   }
@@ -296,6 +307,7 @@ isOneToOne: false
                   Row: {
                     "clinic_id": string,"created_at": string,"id": string,"is_active": boolean,"name": string,"price": number,"session_count": number,"updated_at": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "clinic_id": string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"name": string,"price": number,"session_count": number,"updated_at"?: string
                   }
@@ -315,6 +327,7 @@ isOneToOne: false
                   Row: {
                     "clinic_id": string,"created_at": string,"id": string,"kind": string,"measured_at": string,"note": string | null,"patient_id": string,"recorded_by": string | null,"unit": string,"updated_at": string,"value": number
                   }
+                  ComputedFields: never
                   Insert: {
                     "clinic_id": string,"created_at"?: string,"id"?: string,"kind": string,"measured_at"?: string,"note"?: string | null,"patient_id": string,"recorded_by"?: string | null,"unit": string,"updated_at"?: string,"value": number
                   }
@@ -352,6 +365,7 @@ isOneToOne: false
                   Row: {
                     "clinic_id": string,"created_at": string,"id": string,"package_definition_id": string | null,"patient_id": string,"price": number,"purchased_at": string,"status": string,"total_sessions": number,"updated_at": string,"used_sessions": number
                   }
+                  ComputedFields: never
                   Insert: {
                     "clinic_id": string,"created_at"?: string,"id"?: string,"package_definition_id"?: string | null,"patient_id": string,"price": number,"purchased_at"?: string,"status"?: string,"total_sessions": number,"updated_at"?: string,"used_sessions"?: number
                   }
@@ -389,6 +403,7 @@ isOneToOne: false
                   Row: {
                     "birth_date": string | null,"clinic_id": string,"created_at": string,"diagnosis": string | null,"full_name": string,"gender": string | null,"id": string,"initial_assessment": Json | null,"is_active": boolean,"notes": string | null,"patient_number": number,"phone": string | null,"primary_therapist_id": string | null,"sms_opt_out": boolean,"updated_at": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "birth_date"?: string | null,"clinic_id": string,"created_at"?: string,"diagnosis"?: string | null,"full_name": string,"gender"?: string | null,"id"?: string,"initial_assessment"?: Json | null,"is_active"?: boolean,"notes"?: string | null,"patient_number"?: number,"phone"?: string | null,"primary_therapist_id"?: string | null,"sms_opt_out"?: boolean,"updated_at"?: string
                   }
@@ -412,13 +427,14 @@ isOneToOne: false
                   ]
                 },"payments": {
                   Row: {
-                    "amount": number,"clinic_id": string,"created_at": string,"id": string,"method": string,"note": string | null,"paid_at": string,"patient_package_id": string,"received_by": string | null,"updated_at": string
+                    "amount": number,"clinic_id": string,"created_at": string,"id": string,"idempotency_key": string | null,"method": string,"note": string | null,"paid_at": string,"patient_package_id": string,"received_by": string | null,"updated_at": string
                   }
+                  ComputedFields: never
                   Insert: {
-                    "amount": number,"clinic_id": string,"created_at"?: string,"id"?: string,"method"?: string,"note"?: string | null,"paid_at"?: string,"patient_package_id": string,"received_by"?: string | null,"updated_at"?: string
+                    "amount": number,"clinic_id": string,"created_at"?: string,"id"?: string,"idempotency_key"?: string | null,"method"?: string,"note"?: string | null,"paid_at"?: string,"patient_package_id": string,"received_by"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "amount"?: number,"clinic_id"?: string,"created_at"?: string,"id"?: string,"method"?: string,"note"?: string | null,"paid_at"?: string,"patient_package_id"?: string,"received_by"?: string | null,"updated_at"?: string
+                    "amount"?: number,"clinic_id"?: string,"created_at"?: string,"id"?: string,"idempotency_key"?: string | null,"method"?: string,"note"?: string | null,"paid_at"?: string,"patient_package_id"?: string,"received_by"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -445,6 +461,7 @@ isOneToOne: false
                   Row: {
                     "activated_at": string | null,"clinic_id": string,"created_at": string,"deactivated_at": string | null,"employment_type": string,"full_name": string,"id": string,"invited_at": string | null,"is_active": boolean,"role": string,"title": string | null,"updated_at": string,"user_id": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "activated_at"?: string | null,"clinic_id": string,"created_at"?: string,"deactivated_at"?: string | null,"employment_type"?: string,"full_name": string,"id"?: string,"invited_at"?: string | null,"is_active"?: boolean,"role": string,"title"?: string | null,"updated_at"?: string,"user_id": string
                   }
@@ -464,6 +481,7 @@ isOneToOne: false
                   Row: {
                     "capacity": number,"clinic_id": string,"created_at": string,"floor_id": string,"id": string,"is_active": boolean,"name": string,"room_type": string,"sort_order": number,"updated_at": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "capacity"?: number,"clinic_id": string,"created_at"?: string,"floor_id": string,"id"?: string,"is_active"?: boolean,"name": string,"room_type"?: string,"sort_order"?: number,"updated_at"?: string
                   }
@@ -489,6 +507,7 @@ isOneToOne: false
                   Row: {
                     "appointment_id": string,"assessment": string | null,"author_id": string,"clinic_id": string,"created_at": string,"finalized_at": string | null,"id": string,"is_substitute": boolean,"objective": string | null,"patient_id": string,"plan": string | null,"status": string,"subjective": string | null,"updated_at": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "appointment_id": string,"assessment"?: string | null,"author_id": string,"clinic_id": string,"created_at"?: string,"finalized_at"?: string | null,"id"?: string,"is_substitute"?: boolean,"objective"?: string | null,"patient_id": string,"plan"?: string | null,"status"?: string,"subjective"?: string | null,"updated_at"?: string
                   }
@@ -532,6 +551,7 @@ isOneToOne: false
                   Row: {
                     "appointment_id": string | null,"clinic_id": string,"delivery_checked_at": string | null,"delivery_code": string | null,"delivery_detail": string | null,"delivery_status": string | null,"error": string | null,"id": number,"kind": string,"message": string,"patient_id": string | null,"phone_masked": string,"provider": string | null,"provider_message_id": string | null,"sent_at": string,"status": string
                   }
+                  ComputedFields: never
                   Insert: {
                     "appointment_id"?: string | null,"clinic_id": string,"delivery_checked_at"?: string | null,"delivery_code"?: string | null,"delivery_detail"?: string | null,"delivery_status"?: string | null,"error"?: string | null,"id"?: never,"kind"?: string,"message": string,"patient_id"?: string | null,"phone_masked": string,"provider"?: string | null,"provider_message_id"?: string | null,"sent_at"?: string,"status": string
                   }
@@ -569,6 +589,7 @@ isOneToOne: false
                   Row: {
                     "clinic_id": string,"created_at": string,"ends_at": string,"id": string,"starts_at": string,"therapist_id": string,"updated_at": string,"weekday": number
                   }
+                  ComputedFields: never
                   Insert: {
                     "clinic_id": string,"created_at"?: string,"ends_at": string,"id"?: string,"starts_at": string,"therapist_id": string,"updated_at"?: string,"weekday": number
                   }
@@ -595,8 +616,9 @@ isOneToOne: false
           Views: {
             "patient_balances": {
                   Row: {
-                    "balance_due": number | null,"clinic_id": string | null,"patient_id": string | null,"remaining_sessions": number | null,"total_sessions": number | null,"used_sessions": number | null
+                    "balance_due": number | null,"clinic_id": string,"patient_id": string,"remaining_sessions": number | null,"total_sessions": number | null,"used_sessions": number | null
                   }
+                  ComputedFields: never
                   Relationships: [
                     {
       foreignKeyName: "patients_clinic_id_fkey"
@@ -608,8 +630,9 @@ isOneToOne: false
                   ]
                 },"room_labels": {
                   Row: {
-                    "capacity": number | null,"clinic_id": string | null,"floor_id": string | null,"floor_name": string | null,"floor_no": number | null,"is_active": boolean | null,"label": string | null,"room_id": string | null,"room_name": string | null,"room_no": number | null,"room_type": string | null
+                    "capacity": number,"clinic_id": string,"floor_id": string,"floor_name": string,"floor_no": number,"is_active": boolean,"label": string | null,"room_id": string,"room_name": string,"room_no": number,"room_type": string
                   }
+                  ComputedFields: never
                   Relationships: [
                     {
       foreignKeyName: "rooms_clinic_id_fkey"

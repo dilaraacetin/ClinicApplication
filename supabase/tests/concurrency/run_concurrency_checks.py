@@ -84,7 +84,14 @@ USER_B = "afffffff-ffff-ffff-ffff-ffffffffff02"
 PROFILE_A = "bfffffff-ffff-ffff-ffff-ffffffffff01"
 PROFILE_B = "bfffffff-ffff-ffff-ffff-ffffffffff02"
 PATIENT = "1fffffff-ffff-ffff-ffff-ffffffffff01"
+FLOOR = "dfffffff-ffff-ffff-ffff-ffffffffff01"
+ROOM = "efffffff-ffff-ffff-ffff-ffffffffff01"
+PACKAGE = "2fffffff-ffff-ffff-ffff-ffffffffff01"
+APPOINTMENT = "3fffffff-ffff-ffff-ffff-ffffffffff01"
+NOTE = "4fffffff-ffff-ffff-ffff-ffffffffff01"
 SECRET_NAME = f"clinic_sms_password:{CLINIC}"
+
+PACKAGE_PRICE = 1000
 
 HOLD = "select pg_sleep(1);"
 
@@ -159,6 +166,14 @@ def setup() -> None:
 
         insert into public.patients (id, clinic_id, full_name)
         values ('{PATIENT}', '{CLINIC}', 'Eszamanli Hasta');
+
+        -- A room, so the payment and cancellation scenarios have an
+        -- appointment to hang a session note on.
+        insert into public.floors (id, clinic_id, name)
+        values ('{FLOOR}', '{CLINIC}', 'Kat 1');
+
+        insert into public.rooms (id, clinic_id, floor_id, name, capacity)
+        values ('{ROOM}', '{CLINIC}', '{FLOOR}', 'Salon 1', 1);
     """)
     if not result.ok:
         sys.exit(f"fixtures could not be created:\n{result.err}")
@@ -186,14 +201,30 @@ def teardown() -> None:
     """
     psql(f"""
         delete from vault.secrets where name = '{SECRET_NAME}';
-        delete from public.clinic_sms_settings where clinic_id = '{CLINIC}';
-        delete from public.profiles where clinic_id = '{CLINIC}';
-        delete from public.patients where clinic_id = '{CLINIC}';
+
         begin;
         set local session_replication_role = replica;
-        delete from public.audit_logs where clinic_id = '{CLINIC}';
+
+        -- Every table that references clinics, discovered rather than listed,
+        -- so a scenario added later cannot leave a row behind. Ordering does
+        -- not matter here: replica mode switches off foreign key checks along
+        -- with the triggers, which is also why each child has to be deleted
+        -- explicitly — ON DELETE CASCADE does not fire either.
+        do $$
+        declare child text;
+        begin
+          for child in
+            select distinct c.conrelid::regclass::text
+            from pg_constraint c
+            where c.confrelid = 'public.clinics'::regclass and c.contype = 'f'
+          loop
+            execute format('delete from %s where clinic_id = %L', child, '{CLINIC}');
+          end loop;
+        end $$;
+
         delete from public.clinics where id = '{CLINIC}';
         commit;
+
         delete from auth.users where id in ('{USER_A}', '{USER_B}');
     """)
 
@@ -356,11 +387,157 @@ def check_r13_first_sms_save() -> tuple[bool, str]:
     return True, f"both saves succeeded, one Vault entry, stored {row.split('/')[0]}"
 
 
+def _fresh_package() -> None:
+    """One unpaid package of PACKAGE_PRICE, nothing paid against it yet."""
+    psql(f"""
+        begin;
+        set local session_replication_role = replica;
+        delete from public.payments where clinic_id = '{CLINIC}';
+        delete from public.patient_packages where clinic_id = '{CLINIC}';
+        commit;
+
+        insert into public.patient_packages
+          (id, clinic_id, patient_id, total_sessions, price)
+        values ('{PACKAGE}', '{CLINIC}', '{PATIENT}', 10, {PACKAGE_PRICE});
+    """)
+
+
+def _paid_total() -> float:
+    return float(psql(f"""
+        select coalesce(sum(amount), 0) from public.payments
+        where patient_package_id = '{PACKAGE}';
+    """).out or -1)
+
+
+def check_r8_payment_retry() -> tuple[bool, str]:
+    """B7a · the same payment arriving twice, as a dropped-response retry does.
+
+    This is not a double tap — the button disables itself while the write is in
+    flight. It is `mutations: { retry: 1 }` in the mobile client: the INSERT
+    lands, the response is lost, and the retry sends the identical write again.
+
+    The check sends both copies carrying one idempotency key, which is what the
+    client now does. Against the unfixed schema it fails because the column it
+    relies on does not exist yet — the protection being absent is the finding.
+    """
+    _fresh_package()
+    key = "5fffffff-ffff-ffff-ffff-ffffffffff01"
+    payment = (
+        "insert into public.payments "
+        "(clinic_id, patient_package_id, amount, method, received_by, idempotency_key) "
+        f"values ('{CLINIC}', '{PACKAGE}', 400, 'cash', '{PROFILE_A}', '{key}');"
+    )
+    results = in_parallel([as_user(USER_A, payment), as_user(USER_A, payment)])
+
+    rows = int(psql(
+        f"select count(*) from public.payments where patient_package_id = '{PACKAGE}';").out or -1)
+    refused = [r for r in results if r.failed_with("23505")]
+
+    if any(r.failed_with("42703") for r in results):
+        return False, "payments has no idempotency_key column, so a retry is not caught at all"
+    if rows != 1:
+        return False, f"{rows} payment rows for one payment, {_paid_total():.0f} TL recorded"
+    if len(refused) != 1:
+        return False, f"expected one duplicate rejection, got {len(refused)}"
+    return True, f"one row of {_paid_total():.0f} TL, the retry was rejected"
+
+
+def check_r8b_concurrent_overpay() -> tuple[bool, str]:
+    """B7b · two partial payments that are each valid alone.
+
+    600 + 600 against a 1.000 TL package. Either one is fine; together they
+    overpay. Without the lock each reads a total that does not include the
+    other and both are accepted, leaving the patient 200 TL in credit on a
+    package they have not finished.
+    """
+    _fresh_package()
+    payment = (
+        "insert into public.payments "
+        "(clinic_id, patient_package_id, amount, method, received_by) "
+        f"values ('{CLINIC}', '{PACKAGE}', 600, 'cash', '{PROFILE_A}');"
+    )
+    results = in_parallel([as_user(USER_A, payment), as_user(USER_A, payment)])
+
+    total = _paid_total()
+    refused = [r for r in results if r.failed_with("Ödeme paket tutarını aşıyor")]
+
+    if total > PACKAGE_PRICE:
+        return False, f"{total:.0f} TL paid against a {PACKAGE_PRICE} TL package"
+    if len(refused) != 1:
+        return False, f"expected one refusal, got {len(refused)}"
+    return True, f"{total:.0f} TL of {PACKAGE_PRICE} TL accepted, the second was refused"
+
+
+def check_r15_cancel_vs_finalize() -> tuple[bool, str]:
+    """B8 · reception cancels while the therapist finalises the note.
+
+    What a patient phoning from the car park causes. Before the fix the result
+    was the same on all 15 attempts: appointment cancelled, note final, and one
+    session gone from a package the patient paid for.
+
+    Either outcome is acceptable as long as it is self-consistent. What must
+    never happen is a cancelled appointment that also consumed a session.
+    """
+    _fresh_package()
+    psql(f"""
+        begin;
+        set local session_replication_role = replica;
+        delete from public.session_notes where clinic_id = '{CLINIC}';
+        delete from public.appointments where clinic_id = '{CLINIC}';
+        commit;
+
+        insert into public.appointments
+          (id, clinic_id, patient_id, therapist_id, room_id, starts_at, ends_at, status)
+        values ('{APPOINTMENT}', '{CLINIC}', '{PATIENT}', '{PROFILE_B}', '{ROOM}',
+                now() - interval '2 hours', now() - interval '1 hour', 'planned');
+
+        insert into public.session_notes
+          (id, clinic_id, appointment_id, patient_id, author_id, subjective, status)
+        values ('{NOTE}', '{CLINIC}', '{APPOINTMENT}', '{PATIENT}', '{PROFILE_B}',
+                'Hasta geldi', 'draft');
+    """)
+
+    in_parallel([
+        as_user(USER_A,
+                f"update public.appointments set status = 'cancelled', "
+                f"cancelled_reason = 'Hasta aradi' where id = '{APPOINTMENT}';"),
+        as_user(USER_B,
+                f"update public.session_notes set status = 'final', finalized_at = now() "
+                f"where id = '{NOTE}';"),
+    ])
+
+    state = psql(f"""
+        select a.status, n.status, pp.used_sessions
+        from public.appointments a
+        join public.session_notes n on n.appointment_id = a.id
+        join public.patient_packages pp on pp.id = '{PACKAGE}'
+        where a.id = '{APPOINTMENT}';
+    """).out
+    appointment_status, note_status, used = (state.split("|") + ["", "", ""])[:3]
+
+    if appointment_status == "cancelled" and used != "0":
+        return False, (
+            f"appointment cancelled but {used} session(s) deducted "
+            f"(note is {note_status})"
+        )
+    if appointment_status == "cancelled" and note_status == "final":
+        return False, "appointment cancelled and its note still finalised"
+    if appointment_status == "completed" and used != "1":
+        return False, f"note finalised but {used} session(s) deducted, expected 1"
+    return True, (
+        f"appointment {appointment_status}, note {note_status}, "
+        f"{used} session(s) deducted"
+    )
+
+
 CHECKS = [
     ("R12  B1  two admins demote each other", check_r12_mutual_demotion),
     ("R12b B1  two admins demote themselves", check_r12b_self_demotion),
     ("R10  B10 five simultaneous PDF exports", check_r10_export_numbers),
     ("R13  B11 two first-time SMS account saves", check_r13_first_sms_save),
+    ("R8   B7a the same payment retried", check_r8_payment_retry),
+    ("R8b  B7b two partial payments that overpay", check_r8b_concurrent_overpay),
+    ("R15  B8  cancel while the note is finalised", check_r15_cancel_vs_finalize),
 ]
 
 
