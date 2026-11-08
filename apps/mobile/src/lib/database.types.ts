@@ -235,14 +235,14 @@ isOneToOne: false
                   ]
                 },"notifications": {
                   Row: {
-                    "body": string,"clinic_id": string,"created_at": string,"dedupe_key": string | null,"deep_link": string | null,"id": string,"pushed_at": string | null,"read_at": string | null,"recipient_id": string,"title": string,"type": string
+                    "body": string,"claimed_at": string | null,"clinic_id": string,"created_at": string,"dedupe_key": string | null,"deep_link": string | null,"id": string,"pushed_at": string | null,"read_at": string | null,"recipient_id": string,"title": string,"type": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "body": string,"clinic_id": string,"created_at"?: string,"dedupe_key"?: string | null,"deep_link"?: string | null,"id"?: string,"pushed_at"?: string | null,"read_at"?: string | null,"recipient_id": string,"title": string,"type": string
+                    "body": string,"claimed_at"?: string | null,"clinic_id": string,"created_at"?: string,"dedupe_key"?: string | null,"deep_link"?: string | null,"id"?: string,"pushed_at"?: string | null,"read_at"?: string | null,"recipient_id": string,"title": string,"type": string
                   }
                   Update: {
-                    "body"?: string,"clinic_id"?: string,"created_at"?: string,"dedupe_key"?: string | null,"deep_link"?: string | null,"id"?: string,"pushed_at"?: string | null,"read_at"?: string | null,"recipient_id"?: string,"title"?: string,"type"?: string
+                    "body"?: string,"claimed_at"?: string | null,"clinic_id"?: string,"created_at"?: string,"dedupe_key"?: string | null,"deep_link"?: string | null,"id"?: string,"pushed_at"?: string | null,"read_at"?: string | null,"recipient_id"?: string,"title"?: string,"type"?: string
                   }
                   Relationships: [
                     {
@@ -839,6 +839,9 @@ isOneToOne: false
                            },
 "queue_notification":
 { Args: { "p_body": string,"p_dedupe_key"?: string,"p_deep_link"?: string,"p_recipient": string,"p_title": string,"p_type": string }; Returns: string
+                           },
+"release_stale_sms_claims":
+{ Args: Record<PropertyKey, never>; Returns: number
                            },
 "reminder_candidates":
 { Args: { "p_date": string }; Returns: {

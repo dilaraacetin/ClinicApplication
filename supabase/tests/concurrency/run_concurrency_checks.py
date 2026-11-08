@@ -136,6 +136,22 @@ def as_user(auth_user: str, body: str) -> str:
     )
 
 
+def as_service_role(body: str) -> str:
+    """A transaction that acts as the sender and holds before committing.
+
+    The two senders are service_role: get_reminder_targets,
+    pending_push_notifications and the sms_logs write are all revoked from
+    anon and authenticated.
+    """
+    return (
+        "begin;\n"
+        "set local role service_role;\n"
+        f"{body}\n"
+        f"{HOLD}\n"
+        "commit;\n"
+    )
+
+
 def in_parallel(statements: list[str]) -> list[Result]:
     with ThreadPoolExecutor(max_workers=len(statements)) as pool:
         return list(pool.map(psql, statements))
@@ -530,6 +546,162 @@ def check_r15_cancel_vs_finalize() -> tuple[bool, str]:
     )
 
 
+def check_r19_reminder_claim() -> tuple[bool, str]:
+    """B5 · two reminder runs reaching the same appointment at once.
+
+    The sender used to call the provider first and write the log row second,
+    so the unique index refused only the second LOG. The report measured the
+    consequence: 5 appointments, 10 messages to the provider, 5 log rows — the
+    patient texted twice and the clinic billed twice.
+
+    The claim is the log row, written as 'pending' BEFORE the provider call.
+    This check races the claim itself, which is the part that has to be atomic;
+    whether the edge function then calls the provider is ordinary sequential
+    code once the claim is held.
+    """
+    _fresh_package()
+    psql(f"""
+        begin;
+        set local session_replication_role = replica;
+        delete from public.sms_logs where clinic_id = '{CLINIC}';
+        delete from public.appointments where clinic_id = '{CLINIC}';
+        commit;
+
+        insert into public.appointments
+          (id, clinic_id, patient_id, therapist_id, room_id, starts_at, ends_at)
+        values ('{APPOINTMENT}', '{CLINIC}', '{PATIENT}', '{PROFILE_B}', '{ROOM}',
+                now() + interval '1 day', now() + interval '1 day 1 hour');
+    """)
+
+    claim = (
+        "insert into public.sms_logs "
+        "(clinic_id, appointment_id, patient_id, phone_masked, kind, message, status, provider) "
+        f"values ('{CLINIC}', '{APPOINTMENT}', '{PATIENT}', '0532 *** ** 01', "
+        "'reminder', 'Yarin saat 10:00', 'pending', 'netgsm');"
+    )
+    results = in_parallel([
+        as_service_role(claim),
+        as_service_role(claim),
+    ])
+
+    rows = int(psql(f"""
+        select count(*) from public.sms_logs
+        where appointment_id = '{APPOINTMENT}' and kind = 'reminder';
+    """).out or -1)
+    pending = int(psql(f"""
+        select count(*) from public.sms_logs
+        where appointment_id = '{APPOINTMENT}' and kind = 'reminder' and status = 'pending';
+    """).out or -1)
+    refused = [r for r in results if r.failed_with("23505")]
+
+    if any(r.failed_with("23514") for r in results):
+        return False, (
+            "sms_logs has no 'pending' status, so there is nothing to claim with: "
+            "the sender can only log after the provider has already been paid"
+        )
+    if rows != 1:
+        return False, f"{rows} claims for one appointment — that many messages would go out"
+    if pending != 1:
+        return False, f"the claim is not pending ({pending} pending rows); it was not taken first"
+    if len(refused) != 1:
+        return False, f"expected one collision, got {len(refused)}"
+    return True, "one run holds the appointment as pending, the other is refused before sending"
+
+
+def check_r18_push_claim() -> tuple[bool, str]:
+    """B6 · two push senders draining the queue at once.
+
+    pending_push_notifications was a plain select and pushed_at was written
+    only after the push had gone out, so both runs read the same rows: in the
+    report, both got all 20 of the same notifications on all 5 attempts.
+
+    Reading and claiming are now one statement with `for update skip locked`,
+    so the two runs must come back with disjoint sets.
+    """
+    fixture = psql(f"""
+        begin;
+        set local session_replication_role = replica;
+        delete from public.notifications where clinic_id = '{CLINIC}';
+        commit;
+
+        insert into public.notifications
+          (clinic_id, recipient_id, type, title, body, deep_link)
+        select '{CLINIC}', '{PROFILE_B}', 'appointment_assigned',
+               'Yeni randevu', 'govde ' || g, '/(tabs)/calendar'
+        from generate_series(1, 20) g;
+
+        -- Release claims an earlier run of this script left behind. A claim
+        -- lasts five minutes, so without this the queue starts in a different
+        -- state on a second run inside that window and the arithmetic below
+        -- stops meaning anything. Only unpushed rows are touched; a
+        -- notification that really was pushed stays pushed.
+        --
+        -- As service_role, because notifications_restrict_update now names
+        -- what may change (read_at, and nothing else) rather than what may
+        -- not, and claimed_at is deliberately on the wrong side of that line.
+        -- A bare postgres connection is refused here, just like a recipient.
+        begin;
+        set local role service_role;
+        update public.notifications set claimed_at = null where pushed_at is null;
+        commit;
+    """)
+    if not fixture.ok:
+        return False, f"fixture failed: {fixture.err.splitlines()[0]}"
+
+    mine = int(psql(f"""
+        select count(*) from public.notifications
+        where clinic_id = '{CLINIC}' and pushed_at is null;
+    """).out or -1)
+    if mine != 20:
+        return False, f"fixture wrong: {mine} queued notifications, expected 20"
+
+    # The queue is not scoped to a clinic — the senders drain it for the whole
+    # installation — so the seed's own unpushed notifications are in it too.
+    # This has to mirror the function's own eligibility test exactly, claimed_at
+    # included, or the expected total is wrong.
+    queued = int(psql("""
+        select count(*) from public.notifications
+        where pushed_at is null
+          and (claimed_at is null or claimed_at < now() - interval '5 minutes')
+          and created_at > now() - interval '1 day';
+    """).out or -1)
+
+    limit = 20
+    results = in_parallel([
+        as_service_role(f"select id from public.pending_push_notifications({limit});"),
+        as_service_role(f"select id from public.pending_push_notifications({limit});"),
+    ])
+
+    sets = []
+    for r in results:
+        if not r.ok:
+            return False, f"a run errored: {r.err.splitlines()[0]}"
+        sets.append({line for line in r.out.splitlines() if line.count("-") == 4})
+
+    overlap = sets[0] & sets[1]
+    union = len(sets[0] | sets[1])
+    expected = min(2 * limit, queued)
+
+    if overlap:
+        return False, (
+            f"{len(overlap)} notifications handed to both runs — "
+            f"each of those would buzz a phone twice"
+        )
+    if not sets[0] or not sets[1]:
+        return False, (
+            "one run came back empty, so disjointness proves nothing; "
+            f"queue held {queued}"
+        )
+    if union != expected:
+        return False, (
+            f"the two runs took {union} of a {queued}-row queue, expected {expected}"
+        )
+    return True, (
+        f"disjoint: {len(sets[0])} + {len(sets[1])} taken from a {queued}-row queue, "
+        "nothing twice"
+    )
+
+
 CHECKS = [
     ("R12  B1  two admins demote each other", check_r12_mutual_demotion),
     ("R12b B1  two admins demote themselves", check_r12b_self_demotion),
@@ -538,6 +710,8 @@ CHECKS = [
     ("R8   B7a the same payment retried", check_r8_payment_retry),
     ("R8b  B7b two partial payments that overpay", check_r8b_concurrent_overpay),
     ("R15  B8  cancel while the note is finalised", check_r15_cancel_vs_finalize),
+    ("R19  B5  two reminder runs, one appointment", check_r19_reminder_claim),
+    ("R18  B6  two push senders drain the queue", check_r18_push_claim),
 ]
 
 

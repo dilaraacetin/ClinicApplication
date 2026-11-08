@@ -13,7 +13,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(26);
+select plan(28);
 
 -- ---------------------------------------------------------------------------
 -- 1) Nothing personal can reach a push
@@ -280,8 +280,29 @@ select throws_ok(
   $$ update public.notifications set body = 'Başka bir şey'
      where recipient_id = 'b0000000-0000-0000-0000-000000000002' $$,
   '42501',
-  'Bildirimde yalnızca okundu bilgisi değiştirilebilir.',
+  'Bildirimde yalnızca okundu bilgisi değiştirilebilir. Reddedilen: body',
   'A recipient cannot rewrite what a notification says'
+);
+
+-- The guard names what may change rather than what may not, so a column added
+-- later is refused without anyone having to remember it. These two are the
+-- reason: `pushed_at` was editable until 20261106120000, which let a recipient
+-- mark their own notification as already pushed and never receive it, and
+-- `claimed_at` would have been the same mistake a second time.
+select throws_ok(
+  $$ update public.notifications set pushed_at = now()
+     where recipient_id = 'b0000000-0000-0000-0000-000000000002' $$,
+  '42501',
+  'Bildirimde yalnızca okundu bilgisi değiştirilebilir. Reddedilen: pushed_at',
+  'A recipient cannot suppress their own push by marking it sent'
+);
+
+select throws_ok(
+  $$ update public.notifications set claimed_at = now()
+     where recipient_id = 'b0000000-0000-0000-0000-000000000002' $$,
+  '42501',
+  'Bildirimde yalnızca okundu bilgisi değiştirilebilir. Reddedilen: claimed_at',
+  'Nor by claiming it for a sender that will never run'
 );
 
 -- ---------------------------------------------------------------------------
