@@ -651,7 +651,10 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "admin_invite_employee":
+            "accessible_patient_ids":
+{ Args: Record<PropertyKey, never>; Returns: string[]
+                           },
+"admin_invite_employee":
 { Args: { "p_actor": string,"p_employment_type": string,"p_full_name": string,"p_role": string,"p_schedule"?: Json,"p_title": string,"p_user_id": string }; Returns: string
                            },
 "admin_reinvite_employee":

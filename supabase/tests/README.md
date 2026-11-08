@@ -18,9 +18,13 @@ npm run db:test      # supabase test db
 Each file opens with `begin` and closes with `rollback`, so the tests never
 permanently modify the seed data.
 
-`concurrency/` is deliberately not pgTAP. One session inside one transaction
-cannot express a second caller, so rules that read state before deciding are
-invisible to the suite above — see `concurrency/README.md`.
+Two directories here are deliberately not pgTAP, because one session inside
+one transaction against twenty seeded patients cannot see what they look for:
+
+| Directory      | What it measures that pgTAP cannot                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `concurrency/` | Rules that read state before deciding, which hold for one caller and fail for two. Runs in CI.                    |
+| `benchmark/`   | What RLS costs at the scale of a real clinic, and that a policy rewrite did not change who can see what. By hand. |
 
 Role behaviour is measured by impersonating the user's JWT:
 

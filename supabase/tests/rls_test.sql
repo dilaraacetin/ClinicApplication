@@ -17,7 +17,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(30);
+select plan(31);
 
 -- ---------------------------------------------------------------------------
 -- 1) Is RLS enabled on every table?
@@ -275,6 +275,40 @@ select isnt_empty(
      where entity = 'appointments'
        and entity_id = '33330000-0000-0000-0000-000000000012' $$,
   'A change to an appointment is written to the audit log'
+);
+
+-- ---------------------------------------------------------------------------
+-- Every policy must call its helpers once per query, not once per row
+--
+-- Finding B2. A policy written `clinic_id = current_clinic_id()` re-runs that
+-- function for every row Postgres examines, so the cost of checking who you
+-- are gets multiplied by the size of the clinic. 42 of 45 policies did it, and
+-- a therapist opening the revenue screen waited five seconds for the answer.
+--
+-- Wrapped as `(select current_clinic_id())` the expression contains no column
+-- reference, so it becomes an InitPlan: evaluated once, before the scan.
+--
+-- This is asserted rather than remembered because the failure is invisible.
+-- Nothing breaks when a new policy is written the slow way; it simply gets
+-- slower as the clinic grows, and only at a scale nobody develops against.
+-- can_access_patient is included for the same reason: it takes the row's own
+-- id, so it cannot be hoisted at all and belongs nowhere near a policy —
+-- accessible_patient_ids() is the set form the policies test membership of.
+-- ---------------------------------------------------------------------------
+select is_empty(
+  $$ with stripped as (
+       select tablename || '.' || policyname as policy,
+              regexp_replace(
+                coalesce(qual, '') || ' ' || coalesce(with_check, ''),
+                'SELECT (current_clinic_id|current_profile_role|is_admin|current_profile_id|accessible_patient_ids)\(\)',
+                '', 'g'
+              ) as expr
+       from pg_policies
+       where schemaname = 'public'
+     )
+     select policy from stripped
+     where expr ~ '(current_clinic_id|current_profile_role|current_profile_id|is_admin|can_access_patient)\(' $$,
+  'No policy calls a helper function per row (finding B2)'
 );
 
 select * from finish();

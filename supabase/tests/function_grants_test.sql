@@ -55,6 +55,10 @@ insert into allowed_for_anon (proname) values
   ('current_profile_role'),
   ('is_admin'),
   ('can_access_patient'),
+  -- The set form of can_access_patient, which the policies test membership of
+  -- instead of calling the per-row version (finding B2). Same three rules and
+  -- the same session scope, so it belongs in the same group.
+  ('accessible_patient_ids'),
   ('clinic_sms_status'),
   ('employee_emails'),
   ('employee_record_summary'),
