@@ -162,8 +162,17 @@ select isnt_empty(
   'A new overtime record asks the admin to approve it'
 );
 
+-- As an admin, because that is who approves overtime. This used to work from
+-- a bare connection only because is_admin() answered NULL for a caller with no
+-- profile, which made `not is_admin()` NULL and the guard skip itself
+-- (finding B16). It answers false now, so the guard applies here too.
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}';
+
 update public.overtime_records set status = 'approved'
 where therapist_id = 'b0000000-0000-0000-0000-000000000002' and minutes = 90;
+
+reset role;
 
 select isnt_empty(
   $$ select 1 from public.notifications

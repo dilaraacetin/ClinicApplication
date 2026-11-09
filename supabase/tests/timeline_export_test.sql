@@ -10,7 +10,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(26);
+select plan(27);
 
 -- Ayşe Yılmaz — the seeded patient with a full history.
 -- Deniz Koç — a patient Emre Kaya has no access to.
@@ -265,6 +265,36 @@ select throws_ok(
   'P0001',
   'Bu rol hasta raporu dışa aktaramaz.',
   'Reception cannot export a patient report'
+);
+
+-- ---------------------------------------------------------------------------
+-- A measurement is signed by whoever took it (finding B13-a)
+--
+-- recorded_by came straight from the request, so a therapist could file a
+-- measurement under reception's name. That is not only a wrong byline:
+-- patient_measurements_update keys on recorded_by, so it handed the right to
+-- edit the row to somebody who never took it.
+--
+-- The honest client already sends its own id, so stamping changes nothing for
+-- the app and removes the choice from a crafted request.
+-- ---------------------------------------------------------------------------
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000002","role":"authenticated"}';
+
+insert into public.patient_measurements (clinic_id, patient_id, kind, value, unit, recorded_by)
+values ('c1111111-1111-1111-1111-111111111111',
+        '11110000-0000-0000-0000-000000000013',
+        'pain_score', 4, '0-10',
+        -- Reception's id, deliberately. Before the stamp this was accepted.
+        'b0000000-0000-0000-0000-000000000006');
+
+select is(
+  (select recorded_by from public.patient_measurements
+   where patient_id = '11110000-0000-0000-0000-000000000013'
+     and kind = 'pain_score' and value = 4),
+  'b0000000-0000-0000-0000-000000000002',
+  'The measurement is recorded against the therapist who wrote it, not the name they sent'
 );
 
 select * from finish();

@@ -11,7 +11,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(34);
+select plan(39);
 
 -- ---------------------------------------------------------------------------
 -- 1) Finalising a session note decrements the package and completes the appointment
@@ -484,6 +484,59 @@ select throws_ok(
   '23514',
   'Seans notu yazılmış randevu iptal edilemez. Gerekiyorsa nota düzeltme eki ekleyin.',
   'A completed appointment cannot be cancelled afterwards'
+);
+
+-- ---------------------------------------------------------------------------
+-- 10) The monthly chart's range is bounded (finding B13-d)
+--
+-- p_months went straight into date arithmetic, so a large value walked off the
+-- end of the calendar: 100000 raised `22008 timestamp out of range`.
+-- ---------------------------------------------------------------------------
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}';
+
+select lives_ok(
+  $$ select * from public.get_monthly_revenue(100000) $$,
+  'An absurd month count no longer runs off the end of the calendar'
+);
+
+select is(
+  (select count(*)::int from public.get_monthly_revenue(100000)),
+  36,
+  'It is clamped to three years, which is already more than the chart can show'
+);
+
+select is(
+  (select count(*)::int from public.get_monthly_revenue(0)),
+  1,
+  'And zero still returns the current month rather than nothing'
+);
+
+-- ---------------------------------------------------------------------------
+-- 11) A clinic can be deleted (finding B15)
+--
+-- It could not be, and the reason was circular: the audit trigger wrote a row
+-- FOR the delete, that row carried the clinic_id, and audit_logs.clinic_id
+-- references clinics. Nothing in the app deletes a clinic, so nobody hit it —
+-- until a clinic has to be offboarded, which a KVKK erasure request can force.
+--
+-- This asserts the database no longer refuses on a technicality. It does not
+-- make deletion safe: real offboarding exports the records first.
+-- ---------------------------------------------------------------------------
+reset role;
+
+insert into public.clinics (id, name, timezone)
+values ('cdddddd0-0000-0000-0000-00000000dddd', 'Silinecek Klinik', 'Europe/Istanbul');
+
+select lives_ok(
+  $$ delete from public.clinics where id = 'cdddddd0-0000-0000-0000-00000000dddd' $$,
+  'A clinic can be deleted instead of failing on its own audit entry'
+);
+
+select is_empty(
+  $$ select 1 from public.clinics where id = 'cdddddd0-0000-0000-0000-00000000dddd' $$,
+  'And it is actually gone'
 );
 
 select * from finish();

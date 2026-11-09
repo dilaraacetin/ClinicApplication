@@ -39,8 +39,8 @@ export default function ReportsScreen() {
     return { from: startOfMonth(today), to: today };
   }, [period]);
 
-  const summary = useRevenueSummary(from, to);
-  const monthly = useMonthlyRevenue(6);
+  const summary = useRevenueSummary(from, to, { enabled: isAdmin });
+  const monthly = useMonthlyRevenue(6, { enabled: isAdmin });
 
   // Reports are an admin module (docs/00-PROJE-GENEL.md § 3); RLS would also
   // starve the figures for other roles, but the screen should say why.

@@ -17,7 +17,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(31);
+select plan(35);
 
 -- ---------------------------------------------------------------------------
 -- 1) Is RLS enabled on every table?
@@ -309,6 +309,58 @@ select is_empty(
      select policy from stripped
      where expr ~ '(current_clinic_id|current_profile_role|current_profile_id|is_admin|can_access_patient)\(' $$,
   'No policy calls a helper function per row (finding B2)'
+);
+
+-- ---------------------------------------------------------------------------
+-- is_admin() answers false, not NULL (finding B16)
+--
+-- `current_profile_role() = 'admin'` is NULL for a caller with no active
+-- profile. In a USING clause or a WHERE that behaves as false, which is why it
+-- went unnoticed — but `not NULL` is NULL and `if NULL then raise` does not
+-- raise, so every guard written `if not public.is_admin()` was open to such a
+-- caller. This pins the answer rather than the convention.
+-- ---------------------------------------------------------------------------
+reset role;
+set local role anon;
+
+select is(
+  public.is_admin(),
+  false,
+  'is_admin() is false for a caller with no profile, not NULL (finding B16)'
+);
+
+-- ---------------------------------------------------------------------------
+-- Reports are an admin module (finding B13-e)
+--
+-- docs/00-PROJE-GENEL.md § 3 puts reports with the admin; the screen says so
+-- too, but a screen saying so is courtesy. RLS alone was not enough: a
+-- therapist could call these and get the figures for their own patients.
+-- ---------------------------------------------------------------------------
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000002","role":"authenticated"}';
+
+select throws_ok(
+  $$ select * from public.get_revenue_summary(current_date - 30, current_date) $$,
+  '42501',
+  'Raporlar yalnızca yöneticiye açıktır.',
+  'A therapist cannot read the revenue summary'
+);
+
+select throws_ok(
+  $$ select * from public.get_monthly_revenue(6) $$,
+  '42501',
+  'Raporlar yalnızca yöneticiye açıktır.',
+  'A therapist cannot read the monthly revenue chart'
+);
+
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}';
+
+select lives_ok(
+  $$ select * from public.get_revenue_summary(current_date - 30, current_date) $$,
+  'An admin still reads the revenue summary'
 );
 
 select * from finish();
