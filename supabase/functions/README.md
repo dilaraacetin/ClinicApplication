@@ -3,8 +3,29 @@
 | Function              | What only a server can do                                 |
 | --------------------- | --------------------------------------------------------- |
 | `send-reminders`      | Texts tomorrow's patients (nightly cron)                  |
+| `send-notifications`  | Drains the push queue to Expo                             |
 | `invite-employee`     | Creates an auth user and sends the invitation e-mail      |
 | `set-employee-status` | Bans / unbans a sign-in when someone leaves or comes back |
+
+## Checks
+
+```bash
+cd supabase/functions
+deno check **/*.ts
+deno lint
+```
+
+Both run in CI. They did not until 9 November 2026, which made these files the
+only code in the repository that nothing typechecked: the mobile job's `tsc`
+knows nothing about Deno, so a type error in the sender would have reached
+production unnoticed.
+
+**Formatting belongs to Prettier, not `deno fmt`.** The repository's root
+Prettier config covers `supabase/functions/**/*.ts` along with everything else,
+and these files pass it. `deno fmt` disagrees with Prettier on several of them,
+so running it would reformat working code into a state the repository's own
+`npm run format` then rejects. There is deliberately no `fmt` block in
+`deno.json` and no `deno fmt` step in CI.
 
 ## send-reminders
 

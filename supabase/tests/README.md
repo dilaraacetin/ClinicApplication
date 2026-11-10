@@ -6,6 +6,7 @@ npm run db:test      # supabase test db
 
 | File                         | Coverage                                                                                                                |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `00_seed_freshness_test.sql` | Whether the seed still has today's appointments. Sorts first so a stale database says so before anything else fails.    |
 | `rls_test.sql`               | Role-based access: what admin / receptionist / therapist can and cannot see; audit log immutability; overlap constraint |
 | `business_rules_test.sql`    | Package decrement, appointment completion, overtime generation, read auditing, recurring appointment series             |
 | `function_grants_test.sql`   | Which `security definer` functions an unauthenticated or logged-in caller may execute, against an explicit allowlist    |
