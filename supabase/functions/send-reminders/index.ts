@@ -121,6 +121,9 @@ async function deliver(
   let failed = 0;
   let skipped = 0;
   let outOfHours = 0;
+  // Targets another run was already holding. Normally zero; a number here
+  // means two runs overlapped, which is worth seeing in the cron log.
+  let alreadyClaimed = 0;
 
   for (const target of targets) {
     // Outside the clinic's waking hours nothing is sent and nothing is logged:
@@ -136,6 +139,51 @@ async function deliver(
     const phone = normalisePhone(target.phone);
     const message = compose(target);
 
+    /*
+     * The claim, and the reason this function is shaped the way it is.
+     *
+     * The log row is written BEFORE the provider is called, as 'pending'. The
+     * unique index on (appointment_id, kind) covers pending as well as sent,
+     * so if another run already holds this target the insert collides here —
+     * before any money is spent.
+     *
+     * The old order was the other way round: send, then log. The index then
+     * refused only the second LOG, which looks like protection and is not.
+     * The report measured it: 5 appointments, 10 messages to the provider, 5
+     * log rows. The patient was texted twice and the clinic was billed twice.
+     *
+     * Masked number, because the log is a record that a message went out and
+     * not a copy of the patient's contact details. The mask comes from the
+     * database so there is only one definition of it.
+     */
+    const { data: claim, error: claimError } = await supabase
+      .from('sms_logs')
+      .insert({
+        clinic_id: target.clinic_id,
+        appointment_id: target.appointment_id,
+        patient_id: target.patient_id,
+        phone_masked: target.phone_masked,
+        kind,
+        message,
+        status: 'pending',
+        provider: provider.name,
+      })
+      .select('id')
+      .single();
+
+    if (claimError) {
+      // 23505 is the expected case: another run owns this target. Anything
+      // else is a real problem, and sending without a log row would mean
+      // spending money we cannot account for, so neither is sent.
+      if (claimError.code === '23505') {
+        alreadyClaimed += 1;
+      } else {
+        console.error(`sms claim failed for ${target.appointment_id}: ${claimError.message}`);
+        failed += 1;
+      }
+      continue;
+    }
+
     // A landline in a patient record is not an error worth failing the run for,
     // but texting it costs money and reaches nobody. This one IS logged: the
     // number needs fixing, and the log is where that becomes visible.
@@ -143,31 +191,29 @@ async function deliver(
       ? await provider.send({ phone, text: message })
       : ({ status: 'skipped', reason: 'Cep telefonu değil.' } as const);
 
-    // Logged with the number masked: the log is a record that a message went
-    // out, not a copy of the patient's contact details. The mask comes from
-    // the database so there is only one definition of it.
-    const { error: logError } = await supabase.from('sms_logs').insert({
-      clinic_id: target.clinic_id,
-      appointment_id: target.appointment_id,
-      patient_id: target.patient_id,
-      phone_masked: target.phone_masked,
-      kind,
-      message,
-      status: result.status,
-      provider: provider.name,
-      provider_message_id: result.status === 'sent' ? result.providerMessageId : null,
-      // Why there was no delivery — an error for a failure, a reason for a skip.
-      error:
-        result.status === 'failed'
-          ? result.error
-          : result.status === 'skipped'
-            ? result.reason
-            : null,
-    });
+    const { error: resolveError } = await supabase
+      .from('sms_logs')
+      .update({
+        status: result.status,
+        provider_message_id: result.status === 'sent' ? result.providerMessageId : null,
+        // Why there was no delivery — an error for a failure, a reason for a skip.
+        error:
+          result.status === 'failed'
+            ? result.error
+            : result.status === 'skipped'
+              ? result.reason
+              : null,
+      })
+      .eq('id', claim.id);
 
-    if (logError) {
-      // A unique-index clash means another run already handled this one.
-      console.warn(`sms_logs insert skipped for ${target.appointment_id}: ${logError.message}`);
+    if (resolveError) {
+      /*
+       * The message is already gone; only our record of it is wrong. Left as
+       * 'pending', release_stale_sms_claims turns it into 'failed' after
+       * fifteen minutes, which counts against the retry budget rather than
+       * freeing the target for an unlimited number of re-sends.
+       */
+      console.error(`sms_logs update failed for ${target.appointment_id}: ${resolveError.message}`);
     }
 
     if (result.status === 'sent') sent += 1;
@@ -175,7 +221,7 @@ async function deliver(
     else failed += 1;
   }
 
-  return { sent, failed, skipped, outOfHours };
+  return { sent, failed, skipped, outOfHours, alreadyClaimed };
 }
 
 function env(name: string): string | undefined {
@@ -320,6 +366,23 @@ Deno.serve(async (request) => {
     });
   }
 
+  /*
+   * Claims left behind by a run that died between taking a target and hearing
+   * back from the provider. The unique index covers pending rows, so until
+   * they are released those appointments can never be texted again.
+   *
+   * Released rather than deleted, and released to 'failed': it is genuinely
+   * unknown whether the provider got the message, and 'failed' counts against
+   * the retry budget, so a target that keeps killing the run is tried twice
+   * and then left alone instead of forever.
+   */
+  const { data: released, error: releaseError } = await supabase.rpc('release_stale_sms_claims');
+  if (releaseError) {
+    console.error('release_stale_sms_claims failed:', releaseError.message);
+  } else if ((released ?? 0) > 0) {
+    console.warn(`released ${released} abandoned SMS claim(s) from an earlier run`);
+  }
+
   // ---------------------------------------------------------------------------
   // Cancellations: a short second message for an appointment already announced
   // ---------------------------------------------------------------------------
@@ -339,7 +402,8 @@ Deno.serve(async (request) => {
 
     console.log(
       `send-reminders cancellations: ${counts.sent} sent, ${counts.failed} failed, ` +
-        `${counts.skipped} skipped, ${counts.outOfHours} outside hours`,
+        `${counts.skipped} skipped, ${counts.outOfHours} outside hours, ` +
+        `${counts.alreadyClaimed} held by another run`,
     );
 
     return Response.json({
@@ -349,6 +413,7 @@ Deno.serve(async (request) => {
       failed: counts.failed,
       skipped: counts.skipped,
       out_of_hours: counts.outOfHours,
+      already_claimed: counts.alreadyClaimed,
     });
   }
 
@@ -373,7 +438,7 @@ Deno.serve(async (request) => {
   const { data: quota } = await supabase.rpc('sms_quota_report', { p_date: targetDate });
   const withheld = ((quota ?? []) as QuotaRow[]).filter((row) => row.withheld > 0);
 
-  const { sent, failed, skipped, outOfHours } = await deliver(
+  const { sent, failed, skipped, outOfHours, alreadyClaimed } = await deliver(
     supabase,
     providerFor,
     targets,
@@ -397,7 +462,8 @@ Deno.serve(async (request) => {
   // Patient names never reach the function's own logs.
   console.log(
     `send-reminders ${targetDate}: ${sent} sent, ${failed} failed, ` +
-      `${skipped} skipped, ${outOfHours} outside hours`,
+      `${skipped} skipped, ${outOfHours} outside hours, ` +
+      `${alreadyClaimed} held by another run`,
   );
 
   // Loud, because this one needs somebody to do something about it.
@@ -416,6 +482,7 @@ Deno.serve(async (request) => {
     failed,
     skipped,
     out_of_hours: outOfHours,
+    already_claimed: alreadyClaimed,
     withheld: withheld.reduce((total, row) => total + row.withheld, 0),
     quota: withheld.map((row) => ({
       clinic: row.clinic_name,

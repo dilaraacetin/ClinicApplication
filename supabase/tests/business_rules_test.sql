@@ -11,7 +11,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(20);
+select plan(39);
 
 -- ---------------------------------------------------------------------------
 -- 1) Finalising a session note decrements the package and completes the appointment
@@ -320,6 +320,223 @@ select is(
    where source_appointment_id = '44440000-0000-0000-0000-000000000099'),
   current_date,
   'Overtime past midnight is attributed to the shift it started in'
+);
+
+-- ---------------------------------------------------------------------------
+-- 8) A payment cannot exceed the package it pays for (finding B7b)
+--
+-- Package …10 costs 12.000 TL and has 6.000 TL paid against it. Before the
+-- guard, the amount was validated as "a finite number greater than zero" and
+-- nothing else, so a mistyped 999999 went straight in and the patient's
+-- balance went deeply negative.
+-- ---------------------------------------------------------------------------
+select is(
+  (select coalesce(sum(amount), 0) from public.payments
+   where patient_package_id = '22220000-0000-0000-0000-000000000010'),
+  6000.00,
+  'Baseline: 6.000 TL of the 12.000 TL package is paid'
+);
+
+select throws_ok(
+  $$ insert into public.payments
+       (clinic_id, patient_package_id, amount, method, received_by)
+     values ('c1111111-1111-1111-1111-111111111111',
+             '22220000-0000-0000-0000-000000000010', 7000, 'cash',
+             'b0000000-0000-0000-0000-000000000006') $$,
+  '23514',
+  null,
+  'A payment above the outstanding amount is refused'
+);
+
+select lives_ok(
+  $$ insert into public.payments
+       (clinic_id, patient_package_id, amount, method, received_by)
+     values ('c1111111-1111-1111-1111-111111111111',
+             '22220000-0000-0000-0000-000000000010', 6000, 'cash',
+             'b0000000-0000-0000-0000-000000000006') $$,
+  'A payment for exactly the outstanding amount is accepted'
+);
+
+select throws_ok(
+  $$ insert into public.payments
+       (clinic_id, patient_package_id, amount, method, received_by)
+     values ('c1111111-1111-1111-1111-111111111111',
+             '22220000-0000-0000-0000-000000000010', 1, 'cash',
+             'b0000000-0000-0000-0000-000000000006') $$,
+  '23514',
+  null,
+  'Once a package is settled, even 1 TL more is refused'
+);
+
+-- ---------------------------------------------------------------------------
+-- 8b) The same payment written twice (finding B7a)
+--
+-- Not a double tap — the button disables itself while the write is in flight.
+-- This is the mobile client's `mutations: { retry: 1 }`: the INSERT lands, the
+-- response is lost on the clinic's wifi, and the retry sends the identical
+-- write again. The key is generated when the payment form opens, so the retry
+-- carries the same one and collides here instead of recording the payment
+-- twice.
+-- ---------------------------------------------------------------------------
+select lives_ok(
+  $$ insert into public.payments
+       (clinic_id, patient_package_id, amount, method, received_by, idempotency_key)
+     values ('c1111111-1111-1111-1111-111111111111',
+             '22220000-0000-0000-0000-000000000020', 2000, 'card',
+             'b0000000-0000-0000-0000-000000000006',
+             'aaaa0000-0000-0000-0000-00000000aaaa') $$,
+  'A payment carrying an idempotency key is accepted'
+);
+
+select throws_ok(
+  $$ insert into public.payments
+       (clinic_id, patient_package_id, amount, method, received_by, idempotency_key)
+     values ('c1111111-1111-1111-1111-111111111111',
+             '22220000-0000-0000-0000-000000000020', 2000, 'card',
+             'b0000000-0000-0000-0000-000000000006',
+             'aaaa0000-0000-0000-0000-00000000aaaa') $$,
+  '23505',
+  null,
+  'The retry of that payment is rejected rather than recorded again'
+);
+
+-- The index is partial, so rows without a key — anything written before the
+-- column existed — do not collide with each other.
+select lives_ok(
+  $$ insert into public.payments
+       (clinic_id, patient_package_id, amount, method, received_by)
+     values ('c1111111-1111-1111-1111-111111111111',
+             '22220000-0000-0000-0000-000000000020', 1000, 'cash',
+             'b0000000-0000-0000-0000-000000000006'),
+            ('c1111111-1111-1111-1111-111111111111',
+             '22220000-0000-0000-0000-000000000020', 1000, 'cash',
+             'b0000000-0000-0000-0000-000000000006') $$,
+  'Two payments without a key are still two payments'
+);
+
+-- ---------------------------------------------------------------------------
+-- 9) A cancelled appointment must not cost the patient a session (finding B8)
+--
+-- Finalising a note used to skip the appointment update for a cancelled
+-- appointment — politely, with a comment saying so — and decrement the
+-- package anyway. The patient lost a paid session for a visit that never
+-- happened, every time.
+--
+-- Appointment …12 is planned, and its patient's package …12 has 1 of 10 used.
+-- ---------------------------------------------------------------------------
+select lives_ok(
+  $$ update public.appointments set status = 'cancelled', cancelled_reason = 'Hasta aradı'
+     where id = '33330000-0000-0000-0000-000000000012' $$,
+  'A planned appointment can still be cancelled'
+);
+
+-- The rule is about finalising, not about writing. A therapist who was part
+-- way through a note keeps it.
+select lives_ok(
+  $$ insert into public.session_notes
+       (clinic_id, appointment_id, patient_id, author_id, subjective, status)
+     values ('c1111111-1111-1111-1111-111111111111',
+             '33330000-0000-0000-0000-000000000012',
+             '11110000-0000-0000-0000-000000000012',
+             'b0000000-0000-0000-0000-000000000002', 'yarım kalan not', 'draft') $$,
+  'A draft note may still be written for a cancelled appointment'
+);
+
+select throws_ok(
+  $$ update public.session_notes set status = 'final'
+     where appointment_id = '33330000-0000-0000-0000-000000000012' $$,
+  '23514',
+  'İptal edilmiş randevunun notu kesinleştirilemez.',
+  'That note cannot be finalised while the appointment is cancelled'
+);
+
+select is(
+  (select used_sessions from public.patient_packages
+   where id = '22220000-0000-0000-0000-000000000012'),
+  1,
+  'The refused finalisation left the package untouched (1 of 10 still used)'
+);
+
+-- The other order: a note finalised first, then someone tries to cancel.
+select lives_ok(
+  $$ insert into public.session_notes
+       (clinic_id, appointment_id, patient_id, author_id, subjective, status)
+     values ('c1111111-1111-1111-1111-111111111111',
+             '33330000-0000-0000-0000-000000000013',
+             '11110000-0000-0000-0000-000000000014',
+             'b0000000-0000-0000-0000-000000000002', 'tamamlandı', 'final') $$,
+  'A note on a planned appointment still finalises normally'
+);
+
+select is(
+  (select status from public.appointments
+   where id = '33330000-0000-0000-0000-000000000013'),
+  'completed',
+  'Finalising completes the appointment, as before'
+);
+
+-- `completed` is only ever written by that trigger, so it means a signed
+-- clinical note exists. Undoing the appointment without undoing the note
+-- would leave the package one session short.
+select throws_ok(
+  $$ update public.appointments set status = 'cancelled'
+     where id = '33330000-0000-0000-0000-000000000013' $$,
+  '23514',
+  'Seans notu yazılmış randevu iptal edilemez. Gerekiyorsa nota düzeltme eki ekleyin.',
+  'A completed appointment cannot be cancelled afterwards'
+);
+
+-- ---------------------------------------------------------------------------
+-- 10) The monthly chart's range is bounded (finding B13-d)
+--
+-- p_months went straight into date arithmetic, so a large value walked off the
+-- end of the calendar: 100000 raised `22008 timestamp out of range`.
+-- ---------------------------------------------------------------------------
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}';
+
+select lives_ok(
+  $$ select * from public.get_monthly_revenue(100000) $$,
+  'An absurd month count no longer runs off the end of the calendar'
+);
+
+select is(
+  (select count(*)::int from public.get_monthly_revenue(100000)),
+  36,
+  'It is clamped to three years, which is already more than the chart can show'
+);
+
+select is(
+  (select count(*)::int from public.get_monthly_revenue(0)),
+  1,
+  'And zero still returns the current month rather than nothing'
+);
+
+-- ---------------------------------------------------------------------------
+-- 11) A clinic can be deleted (finding B15)
+--
+-- It could not be, and the reason was circular: the audit trigger wrote a row
+-- FOR the delete, that row carried the clinic_id, and audit_logs.clinic_id
+-- references clinics. Nothing in the app deletes a clinic, so nobody hit it —
+-- until a clinic has to be offboarded, which a KVKK erasure request can force.
+--
+-- This asserts the database no longer refuses on a technicality. It does not
+-- make deletion safe: real offboarding exports the records first.
+-- ---------------------------------------------------------------------------
+reset role;
+
+insert into public.clinics (id, name, timezone)
+values ('cdddddd0-0000-0000-0000-00000000dddd', 'Silinecek Klinik', 'Europe/Istanbul');
+
+select lives_ok(
+  $$ delete from public.clinics where id = 'cdddddd0-0000-0000-0000-00000000dddd' $$,
+  'A clinic can be deleted instead of failing on its own audit entry'
+);
+
+select is_empty(
+  $$ select 1 from public.clinics where id = 'cdddddd0-0000-0000-0000-00000000dddd' $$,
+  'And it is actually gone'
 );
 
 select * from finish();

@@ -13,7 +13,7 @@ import { supabase } from '@/lib/supabase';
 export type SmsLogEntry = {
   id: number;
   kind: 'reminder' | 'cancellation';
-  status: 'sent' | 'failed' | 'skipped';
+  status: 'pending' | 'sent' | 'failed' | 'skipped';
   phoneMasked: string;
   message: string;
   provider: string | null;

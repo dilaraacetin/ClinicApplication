@@ -1,7 +1,7 @@
 /** Patients — list, search, detail and the read-access audit call. */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query-keys';
-import { supabase } from '@/lib/supabase';
+import { selectByIds, supabase } from '@/lib/supabase';
 
 export type PatientListItem = {
   id: string;
@@ -70,25 +70,52 @@ function displayPatientNo(row: Pick<PatientRow, 'created_at' | 'patient_number'>
 /**
  * Balances live in a view, which PostgREST cannot embed through a foreign key,
  * so they are fetched alongside and merged by patient id.
+ *
+ * Chunked, because the id list travels in the URL: a single request carrying
+ * every patient of a clinic with more than about 207 of them came back
+ * `414 URI Too Long`, and this screen showed its error state rather than a
+ * shorter list. See selectByIds.
  */
 async function fetchBalances(patientIds: string[]): Promise<Map<string, BalanceRow>> {
-  if (patientIds.length === 0) return new Map();
+  const rows = await selectByIds<BalanceRow>(patientIds, (chunk) =>
+    supabase
+      .from('patient_balances')
+      .select('patient_id, remaining_sessions, total_sessions, used_sessions, balance_due')
+      .in('patient_id', chunk),
+  );
 
-  const { data, error } = await supabase
-    .from('patient_balances')
-    .select('patient_id, remaining_sessions, total_sessions, used_sessions, balance_due')
-    .in('patient_id', patientIds);
-
-  if (error) throw error;
-  return new Map((data ?? []).map((row) => [row.patient_id!, row]));
+  return new Map(rows.map((row) => [row.patient_id!, row]));
 }
+
+/**
+ * PostgREST will not return more rows than this in one response, whatever the
+ * query asks for — `max_rows = 1000` in supabase/config.toml. Keep the two in
+ * step; the screen uses this to tell the user when it is showing a prefix of
+ * the clinic rather than the whole of it.
+ */
+const POSTGREST_MAX_ROWS = 1000;
+
+export type PatientList = {
+  patients: PatientListItem[];
+  /**
+   * The clinic has more patients than one response can carry, so the filter
+   * chips, their counts and the sort all describe the first
+   * POSTGREST_MAX_ROWS patients by name and not the clinic.
+   *
+   * This matters more than it looks. "Borçlu" is the list somebody works
+   * through to chase unpaid balances, so a quietly short one is worse than an
+   * error: it looks finished. Searching still reaches every patient, because
+   * the search runs in the database.
+   */
+  truncated: boolean;
+};
 
 export function usePatients(search: string) {
   const term = search.trim();
 
   return useQuery({
     queryKey: queryKeys.patients(term),
-    queryFn: async (): Promise<PatientListItem[]> => {
+    queryFn: async (): Promise<PatientList> => {
       let query = supabase
         .from('patients')
         .select(PATIENT_SELECT)
@@ -109,18 +136,24 @@ export function usePatients(search: string) {
       const rows = data as unknown as PatientRow[];
       const balances = await fetchBalances(rows.map((row) => row.id));
 
-      return rows.map((row) => {
-        const balance = balances.get(row.id);
-        return {
-          id: row.id,
-          fullName: row.full_name,
-          diagnosis: row.diagnosis,
-          therapistName: row.therapist?.full_name ?? null,
-          remainingSessions: balance?.remaining_sessions ?? 0,
-          totalSessions: balance?.total_sessions ?? 0,
-          balanceDue: balance?.balance_due ?? 0,
-        };
-      });
+      return {
+        // Exactly max_rows back means the server stopped early. A clinic with
+        // exactly that many patients reads as truncated too, and the sentence
+        // it produces — "the first 1000 are shown" — is still true.
+        truncated: rows.length >= POSTGREST_MAX_ROWS,
+        patients: rows.map((row) => {
+          const balance = balances.get(row.id);
+          return {
+            id: row.id,
+            fullName: row.full_name,
+            diagnosis: row.diagnosis,
+            therapistName: row.therapist?.full_name ?? null,
+            remainingSessions: balance?.remaining_sessions ?? 0,
+            totalSessions: balance?.total_sessions ?? 0,
+            balanceDue: balance?.balance_due ?? 0,
+          };
+        }),
+      };
     },
   });
 }

@@ -8,7 +8,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toDateKey, weekStart } from '@/lib/dates';
 import { queryKeys } from '@/lib/query-keys';
-import { supabase } from '@/lib/supabase';
+import { selectByIds, supabase } from '@/lib/supabase';
 
 export type TeamMember = {
   therapistId: string;
@@ -221,16 +221,24 @@ export function useTherapistPatients(therapistId: string) {
 
       // Balances live in a view, which PostgREST cannot embed through a
       // foreign key, so they are fetched alongside and merged by patient id.
-      const { data: balances, error: balanceError } = await supabase
-        .from('patient_balances')
-        .select('patient_id, used_sessions, total_sessions, remaining_sessions')
-        .in(
-          'patient_id',
-          rows.map((row) => row.id),
-        );
-      if (balanceError) throw balanceError;
+      // Chunked for the same reason as the patient list: the id list travels
+      // in the URL, and a therapist carrying more than about 207 patients as
+      // their primary made this request fail with 414. See selectByIds.
+      const balances = await selectByIds<{
+        patient_id: string | null;
+        used_sessions: number | null;
+        total_sessions: number | null;
+        remaining_sessions: number | null;
+      }>(
+        rows.map((row) => row.id),
+        (chunk) =>
+          supabase
+            .from('patient_balances')
+            .select('patient_id, used_sessions, total_sessions, remaining_sessions')
+            .in('patient_id', chunk),
+      );
 
-      const byPatient = new Map((balances ?? []).map((row) => [row.patient_id!, row]));
+      const byPatient = new Map(balances.map((row) => [row.patient_id!, row]));
 
       return rows.map((row) => {
         const balance = byPatient.get(row.id);

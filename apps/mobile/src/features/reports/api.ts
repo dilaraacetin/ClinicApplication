@@ -22,11 +22,21 @@ export type RevenueSummary = {
   newPatients: number;
 };
 
-export function useRevenueSummary(from: Date, to: Date) {
+/*
+ * `enabled` exists because the rule now lives in the database.
+ *
+ * get_revenue_summary and get_monthly_revenue raise 42501 for anyone who is
+ * not an admin (finding B13-e). The screen already refuses to render for other
+ * roles, but it calls these hooks before it checks — hooks cannot be
+ * conditional — so a therapist opening /reports by deep link would fire two
+ * requests that can only fail. Passing the role in stops that at the source.
+ */
+export function useRevenueSummary(from: Date, to: Date, options?: { enabled?: boolean }) {
   const fromKey = toDateKey(from);
   const toKey = toDateKey(to);
 
   return useQuery({
+    enabled: options?.enabled ?? true,
     queryKey: ['revenue-summary', fromKey, toKey],
     queryFn: async (): Promise<RevenueSummary> => {
       const { data, error } = await supabase.rpc('get_revenue_summary', {
@@ -56,8 +66,9 @@ export type MonthlyRevenue = {
   sessionsDelivered: number;
 };
 
-export function useMonthlyRevenue(months = 6) {
+export function useMonthlyRevenue(months = 6, options?: { enabled?: boolean }) {
   return useQuery({
+    enabled: options?.enabled ?? true,
     queryKey: ['monthly-revenue', months],
     queryFn: async (): Promise<MonthlyRevenue[]> => {
       const { data, error } = await supabase.rpc('get_monthly_revenue', { p_months: months });

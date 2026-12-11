@@ -50,7 +50,9 @@
           "icon": "./assets/images/android-icon-monochrome.png",
           "color": "#2A9D8F"
         }
-      ]
+      ],
+      "expo-font",
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true,

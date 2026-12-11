@@ -77,6 +77,22 @@ function parse(payload: Payload) {
     return { weekday, starts_at: row.starts_at, ends_at: row.ends_at };
   });
 
+  /*
+   * One row per weekday (finding B13-c).
+   *
+   * work_schedules has a unique constraint on (therapist_id, weekday), so a
+   * duplicate was already impossible — but it was caught by the database after
+   * the auth user had been created, and came back as a 403 carrying a raw
+   * constraint message. The rule is the same; saying it here means the caller
+   * gets a sentence it can show, and nothing half-built is left behind.
+   */
+  const weekdays = schedule.map((row) => row.weekday);
+  const duplicate = weekdays.find((day, index) => weekdays.indexOf(day) !== index);
+  if (duplicate !== undefined) {
+    const names = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+    throw new HttpError(400, `${names[duplicate]} için birden fazla çalışma saati verilmiş.`);
+  }
+
   return { fullName, email, role, title: payload.title?.trim() || null, employmentType, schedule };
 }
 

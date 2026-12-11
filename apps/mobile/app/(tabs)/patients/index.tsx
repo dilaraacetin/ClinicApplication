@@ -37,7 +37,7 @@ export default function PatientsScreen() {
   const patients = usePatients(debouncedSearch);
 
   const counts = useMemo(() => {
-    const list = patients.data ?? [];
+    const list = patients.data?.patients ?? [];
     return {
       all: list.length,
       // "Package running out" means one or two sessions left, not zero.
@@ -47,7 +47,7 @@ export default function PatientsScreen() {
   }, [patients.data]);
 
   const visible = useMemo(() => {
-    const list = [...(patients.data ?? [])];
+    const list = [...(patients.data?.patients ?? [])];
 
     const filtered =
       filter === 'ending'
@@ -136,6 +136,18 @@ export default function PatientsScreen() {
           <PatientsEmptyState searching={search.length > 0} onCreate={() => setCreating(true)} />
         ) : (
           <Card style={styles.list}>
+            {/*
+              The chips, their counts and the sort describe only the patients
+              that were loaded. Saying so is the difference between a short
+              list and a misleading one — "Borçlu" is a worklist.
+            */}
+            {patients.data?.truncated ? (
+              <Text style={styles.truncated}>
+                Hasta sayısı çok yüksek: liste ilk {visible.length} hastayı gösteriyor, filtre ve
+                sıralama da bu kadarını kapsıyor. Aradığınız hastayı arama kutusuyla bulabilirsiniz.
+              </Text>
+            ) : null}
+
             <View style={styles.listHeader}>
               <Text style={styles.listHeaderLabel}>HASTA</Text>
               <Text style={styles.listHeaderLabel}>KALAN SEANS</Text>
@@ -329,6 +341,13 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   listHeaderLabel: { ...typography.label, color: colors.textMuted, letterSpacing: 0.5 },
+  truncated: {
+    ...typography.caption,
+    color: colors.warning,
+    backgroundColor: colors.warningSoft,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+  },
   listScroll: { flex: 1 },
   // Clears the floating action button, which sits above the tab bar.
   listBody: { paddingBottom: 96 },

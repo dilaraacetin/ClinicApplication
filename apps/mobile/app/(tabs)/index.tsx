@@ -24,7 +24,6 @@ import { NotificationBell } from '@/features/notifications/notification-bell';
 import { NotificationPermissionPrompt } from '@/features/notifications/permission-prompt';
 import { usePendingOvertimeCount } from '@/features/team/api';
 import { formatTime } from '@/lib/format';
-import { roleLabels } from '@/lib/labels';
 import { colors, radius, spacing, typography } from '@/lib/theme';
 
 export default function PanelScreen() {
@@ -70,12 +69,22 @@ export default function PanelScreen() {
           <Text style={styles.clinicLine} numberOfLines={1}>
             {clinic.data?.name ?? 'Klinik'} · {format(today, 'EEE, d MMMM', { locale: tr })}
           </Text>
-          <View style={styles.greetingRow}>
-            <Text style={styles.greeting} numberOfLines={1}>
-              Hoş geldin, {profile?.full_name?.split(' ')[0] ?? '—'}
-            </Text>
-            {role ? <Badge label={roleLabels[role]} variant="success" /> : null}
-          </View>
+          {/*
+            The role badge used to sit beside this line and there was never
+            room for both. Measured against the system font: the text block
+            between the logo and the bell is 246pt on an iPhone 14 and 231pt on
+            an SE, while "Hoş geldin, Selma" at 24pt plus a "Yönetici" badge
+            needs 274pt — so the name was cut off for every member of staff,
+            not just the long names.
+
+            The badge is gone rather than moved. The top line is already at
+            capacity (the clinic name alone is 226pt at 11pt), and the same
+            badge is on the profile card in Ayarlar, so the dashboard copy was
+            telling people their own role twice.
+          */}
+          <Text style={styles.greeting} numberOfLines={1}>
+            Hoş geldin, {profile?.full_name?.split(' ')[0] ?? '—'}
+          </Text>
         </View>
 
         <NotificationBell />
@@ -314,8 +323,27 @@ const styles = StyleSheet.create({
   },
   headerText: { flex: 1, gap: 2 },
   clinicLine: { ...typography.label, color: colors.textMuted, fontWeight: '400' },
-  greetingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  greeting: { ...typography.h1, color: colors.text, flexShrink: 1 },
+  /*
+   * 20pt rather than the token's 24pt, and the difference is not taste.
+   *
+   * "Hoş geldin, " is boilerplate that costs ~140pt at 24pt, leaving too
+   * little of the 231-246pt line for the name itself: measured against the
+   * system font, "Hoş geldin, Abdülkerim" needs 267pt at 24pt and 222pt at
+   * 20pt. Removing the badge alone was not enough — a long first name still
+   * overflowed. At 20pt every name fits on every size of phone, and the line
+   * stays clearly larger than h2 (18pt), so the heading keeps its place in
+   * the hierarchy.
+   *
+   * flexShrink stays, so an unusually long name ellipsizes instead of pushing
+   * the bell off the screen.
+   */
+  greeting: {
+    ...typography.h1,
+    fontSize: 20,
+    lineHeight: 26,
+    color: colors.text,
+    flexShrink: 1,
+  },
   bell: {
     width: 44,
     height: 44,

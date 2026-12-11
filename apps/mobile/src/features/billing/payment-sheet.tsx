@@ -1,8 +1,14 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import * as Crypto from 'expo-crypto';
 import { BottomSheet, Button } from '@/components';
 import { TextField } from '@/components/text-field';
-import { useRecordPayment, type PatientPackage, type Payment } from './api';
+import {
+  PaymentExceedsPackageError,
+  useRecordPayment,
+  type PatientPackage,
+  type Payment,
+} from './api';
 import { useSession } from '@/features/auth/session';
 import { formatCurrency } from '@/lib/format';
 import { paymentMethodLabels } from '@/lib/labels';
@@ -25,15 +31,31 @@ export function PaymentSheet({ patientId, target, onClose }: Props) {
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<Payment['method']>('card');
 
+  /*
+   * One key per opening of this sheet, which is one payment: close() runs on
+   * success, so the sheet is never reused for a second one without passing
+   * through here.
+   *
+   * Generating it here rather than inside the mutation is what makes it work.
+   * A retry re-runs the mutation, so a key created there would be a new one
+   * every time and would dedupe nothing. Keeping it in state also covers the
+   * case where the user taps save again after an error whose cause they cannot
+   * see: if the first attempt really did land, the second is refused instead
+   * of recording the payment twice.
+   */
+  const [idempotencyKey, setIdempotencyKey] = useState(() => Crypto.randomUUID());
+
   function close() {
     setAmount('');
     setMethod('card');
+    setIdempotencyKey(Crypto.randomUUID());
     recordPayment.reset();
     onClose();
   }
 
   // Comma is the Turkish decimal separator; accept both.
   const parsed = Number(amount.replace(',', '.'));
+  const outstanding = target ? Math.max(target.balanceDue, 0) : 0;
   const isValid = Number.isFinite(parsed) && parsed > 0;
 
   return (
@@ -58,6 +80,7 @@ export function PaymentSheet({ patientId, target, onClose }: Props) {
                 amount: parsed,
                 method,
                 receivedBy: profile.id,
+                idempotencyKey,
               },
               { onSuccess: close },
             );
@@ -73,7 +96,7 @@ export function PaymentSheet({ patientId, target, onClose }: Props) {
         value={amount}
         onChangeText={setAmount}
         keyboardType="decimal-pad"
-        placeholder={target ? String(Math.max(target.balanceDue, 0)) : '0'}
+        placeholder={String(outstanding)}
       />
 
       <View style={styles.field}>
@@ -99,7 +122,11 @@ export function PaymentSheet({ patientId, target, onClose }: Props) {
       </View>
 
       {recordPayment.isError ? (
-        <Text style={styles.error}>Ödeme kaydedilemedi. Tekrar deneyin.</Text>
+        <Text style={styles.error}>
+          {recordPayment.error instanceof PaymentExceedsPackageError
+            ? `Bu paket için en fazla ${formatCurrency(outstanding)} alınabilir.`
+            : 'Ödeme kaydedilemedi. Tekrar deneyin.'}
+        </Text>
       ) : null}
     </BottomSheet>
   );

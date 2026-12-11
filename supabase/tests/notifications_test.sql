@@ -13,7 +13,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(26);
+select plan(28);
 
 -- ---------------------------------------------------------------------------
 -- 1) Nothing personal can reach a push
@@ -162,8 +162,17 @@ select isnt_empty(
   'A new overtime record asks the admin to approve it'
 );
 
+-- As an admin, because that is who approves overtime. This used to work from
+-- a bare connection only because is_admin() answered NULL for a caller with no
+-- profile, which made `not is_admin()` NULL and the guard skip itself
+-- (finding B16). It answers false now, so the guard applies here too.
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}';
+
 update public.overtime_records set status = 'approved'
 where therapist_id = 'b0000000-0000-0000-0000-000000000002' and minutes = 90;
+
+reset role;
 
 select isnt_empty(
   $$ select 1 from public.notifications
@@ -280,8 +289,29 @@ select throws_ok(
   $$ update public.notifications set body = 'Başka bir şey'
      where recipient_id = 'b0000000-0000-0000-0000-000000000002' $$,
   '42501',
-  'Bildirimde yalnızca okundu bilgisi değiştirilebilir.',
+  'Bildirimde yalnızca okundu bilgisi değiştirilebilir. Reddedilen: body',
   'A recipient cannot rewrite what a notification says'
+);
+
+-- The guard names what may change rather than what may not, so a column added
+-- later is refused without anyone having to remember it. These two are the
+-- reason: `pushed_at` was editable until 20261106120000, which let a recipient
+-- mark their own notification as already pushed and never receive it, and
+-- `claimed_at` would have been the same mistake a second time.
+select throws_ok(
+  $$ update public.notifications set pushed_at = now()
+     where recipient_id = 'b0000000-0000-0000-0000-000000000002' $$,
+  '42501',
+  'Bildirimde yalnızca okundu bilgisi değiştirilebilir. Reddedilen: pushed_at',
+  'A recipient cannot suppress their own push by marking it sent'
+);
+
+select throws_ok(
+  $$ update public.notifications set claimed_at = now()
+     where recipient_id = 'b0000000-0000-0000-0000-000000000002' $$,
+  '42501',
+  'Bildirimde yalnızca okundu bilgisi değiştirilebilir. Reddedilen: claimed_at',
+  'Nor by claiming it for a sender that will never run'
 );
 
 -- ---------------------------------------------------------------------------

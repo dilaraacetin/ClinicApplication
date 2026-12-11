@@ -43,6 +43,32 @@ jobs:
       - name: shellcheck
         run: shellcheck supabase/backup/backup.sh supabase/cron/send-reminders.sh
 
+  functions:
+    name: Edge functions — typecheck and lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The edge functions run on Deno, not Node, so the mobile job's tsc knows
+      # nothing about them. Until this job existed they were the only code in
+      # the repository that nothing typechecked — including the sender that
+      # decides whether a patient gets texted twice.
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      # Formatting is deliberately NOT checked here. Prettier already formats
+      # supabase/functions/**/*.ts along with the rest of the repository, and
+      # `deno fmt` disagrees with it on several files; running both would mean
+      # each one undoing the other.
+      - name: Typecheck
+        working-directory: supabase/functions
+        run: deno check **/*.ts
+
+      - name: Lint
+        working-directory: supabase/functions
+        run: deno lint
+
   database:
     name: Database — migrations, seed, RLS tests
     runs-on: ubuntu-latest
@@ -61,6 +87,13 @@ jobs:
 
       - name: pgTAP tests
         run: supabase test db
+
+      # pgTAP runs one session inside one transaction, so it cannot see a rule
+      # that holds for one caller and breaks for two. Findings B1, B10 and B11
+      # were all of that kind and all passed the suite above while broken. This
+      # step opens real connections in parallel instead.
+      - name: Concurrency checks
+        run: python3 supabase/tests/concurrency/run_concurrency_checks.py
 
       - name: Are the generated types in sync with the schema?
         run: |

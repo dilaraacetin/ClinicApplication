@@ -166,11 +166,15 @@ function LogRow({ entry, last }: Readonly<{ entry: SmsLogEntry; last: boolean }>
       ? { label: 'Gönderilemedi', variant: 'danger' as const }
       : entry.status === 'skipped'
         ? { label: 'Atlandı', variant: 'neutral' as const }
-        : entry.deliveryStatus === 'undelivered'
-          ? { label: 'Ulaşmadı', variant: 'danger' as const }
-          : entry.deliveryStatus === 'delivered'
-            ? { label: 'İletildi', variant: 'success' as const }
-            : { label: 'Gönderildi', variant: 'neutral' as const };
+        : // A row the sender has taken but not yet resolved. It must not read as
+          // 'Gönderildi': whether the message left is exactly what is unknown.
+          entry.status === 'pending'
+          ? { label: 'Gönderiliyor', variant: 'warning' as const }
+          : entry.deliveryStatus === 'undelivered'
+            ? { label: 'Ulaşmadı', variant: 'danger' as const }
+            : entry.deliveryStatus === 'delivered'
+              ? { label: 'İletildi', variant: 'success' as const }
+              : { label: 'Gönderildi', variant: 'neutral' as const };
 
   const detail = entry.error ?? entry.deliveryDetail;
 
