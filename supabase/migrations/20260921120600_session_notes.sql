@@ -1,8 +1,7 @@
 -- Session notes (SOAP) and amendments.
 --
--- Health-record integrity: a `final` note can neither be updated nor deleted
--- (docs/00-PROJE-GENEL.md § 6). Corrections are written as an amendment in
--- note_amendments.
+-- Health-record integrity: a `final` note can neither be updated nor deleted.
+-- Corrections are written as an amendment in note_amendments.
 
 create table public.session_notes (
   id uuid primary key default gen_random_uuid(),
@@ -50,7 +49,6 @@ create index note_amendments_note_idx on public.note_amendments (session_note_id
 -- Rules enforced on notes
 -- ---------------------------------------------------------------------------
 
--- The server decides `is_substitute`: true when the author is not the patient's primary therapist.
 create or replace function public.session_notes_set_substitute()
 returns trigger
 language plpgsql
@@ -83,8 +81,7 @@ language plpgsql
 set search_path = ''
 as $$
 begin
-  -- An unsaved draft may be deleted; a final note is a health record and can be
-  -- neither deleted nor modified.
+  -- A draft may be deleted; a final note may be neither deleted nor modified.
   if old.status = 'final' then
     if tg_op = 'DELETE' then
       raise exception 'A final session note cannot be deleted. Add an amendment (note_amendments) instead.';
@@ -130,10 +127,9 @@ begin
   where id = new.appointment_id
     and status <> 'cancelled';
 
-  -- Decrement one session from the oldest active package. A patient may also be
-  -- seen without a package (a single cash-paid session); there is then nothing to
-  -- decrement and the note is still saved — a clinical record is never blocked by
-  -- a commercial one.
+  -- Decrement the oldest active package. Without a package (a single paid
+  -- session) the note is still saved: a clinical record is never blocked by a
+  -- commercial one.
   select pp.id into target_package
   from public.patient_packages pp
   where pp.patient_id = new.patient_id
@@ -161,7 +157,6 @@ create trigger session_notes_on_finalize_trigger
   after insert or update of status on public.session_notes
   for each row execute function public.session_notes_on_finalize();
 
--- finalized_at is stamped by the server.
 create or replace function public.session_notes_stamp_finalized_at()
 returns trigger
 language plpgsql

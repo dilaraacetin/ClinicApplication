@@ -1,14 +1,8 @@
--- The reminder query hands back the clinic's timezone.
---
--- The sender needs it for the quiet-hours guard: a reminder may only go out
--- between 09:00 and 20:00, and "nine o'clock" means nine o'clock where the
--- clinic is, not where the server happens to be. Reading it per clinic rather
--- than from one environment variable keeps the rule right the day a second
--- clinic sits in a different zone.
---
--- A timezone name is not personal data, so the privacy guarantee this function
--- exists to enforce is unchanged: still no diagnosis, no note, no therapist.
--- The pgTAP test reads the column list and had to be updated deliberately.
+-- The reminder query returns the clinic's timezone for the sender's quiet-hours
+-- guard (09:00–20:00 local to the clinic, not the server). Per clinic rather
+-- than one environment variable, so clinics in different zones stay correct.
+-- A timezone is not personal data: still no diagnosis, note or therapist.
+-- The pgTAP test pins this column list.
 drop function if exists public.get_reminder_targets(date);
 
 create function public.get_reminder_targets(p_date date)
@@ -20,8 +14,7 @@ returns table (
   patient_id uuid,
   patient_name text,
   phone text,
-  -- Returned alongside the number so the caller logs the same mask the
-  -- database would produce, without a round trip per message.
+  -- Lets the caller log the database's mask without a round trip per message.
   phone_masked text,
   starts_at timestamptz,
   local_time text

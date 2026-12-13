@@ -1,21 +1,10 @@
--- Make rooms.capacity mean something.
+-- Room bookings honour rooms.capacity.
 --
--- rooms.capacity exists, the mobile client reads it and Settings renders it as
--- "{type} · {capacity} patients / session" (docs/02-MOBILE.md § 3.11), but the
--- appointments_room_no_overlap exclusion constraint rejected ANY overlap in a
--- room regardless of capacity. A reformer room set to 3 still accepted only one
--- appointment per slot, and the second booking failed with a confusing overlap
--- error. The seed uses capacity 1 everywhere, so this never surfaced in tests.
---
--- An exclusion constraint cannot count, and it cannot read another table, so
--- the room rule becomes a trigger. The THERAPIST exclusion constraint stays as
--- it is: a person is always capacity 1.
---
--- The constraint also provided serialisation for free. A counting check does
--- not, so the trigger takes a transaction-scoped advisory lock per room; two
--- concurrent bookings for the same slot can no longer both observe a free seat.
--- The raise keeps errcode 23P01 (exclusion_violation) so existing clients and
--- tests that map that code keep working.
+-- An exclusion constraint cannot count or read another table, so the room rule
+-- is a trigger. The therapist exclusion constraint stays: a person is always
+-- capacity 1. A per-room transaction-scoped advisory lock serialises the check,
+-- so two concurrent bookings cannot both see a free seat. The raise keeps
+-- errcode 23P01 (exclusion_violation) so clients mapping that code still work.
 
 alter table public.appointments
   drop constraint appointments_room_no_overlap;

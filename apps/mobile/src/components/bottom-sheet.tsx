@@ -24,13 +24,8 @@ type BottomSheetProps = {
 };
 
 /**
- * The shared bottom sheet.
- *
- * Every sheet in the app used to carry its own copy of this modal, and none of
- * them moved when the keyboard opened — on a phone the keyboard covered most
- * of the form and there was no way to scroll to the rest. Here the sheet sits
- * inside a KeyboardAvoidingView so it rides above the keyboard, and its body
- * scrolls so a long form is always reachable.
+ * The shared bottom sheet. It sits in a KeyboardAvoidingView so it rides above
+ * the keyboard, and its body scrolls so a long form stays reachable.
  */
 export function BottomSheet({
   visible,
@@ -48,8 +43,8 @@ export function BottomSheet({
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        {/* The backdrop takes the space above the sheet, which is what pushes
-            the sheet to the bottom — and lets the keyboard shrink it. */}
+        {/* The backdrop fills the space above, pushing the sheet down and
+            letting the keyboard shrink it. */}
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Kapat" />
 
         <View style={styles.sheet}>

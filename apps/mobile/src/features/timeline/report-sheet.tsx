@@ -40,8 +40,7 @@ export function ReportSheet({
   const [includeSessionNotes, setIncludeSessionNotes] = useState(true);
   const [includeMeasurements, setIncludeMeasurements] = useState(true);
   const [includeAssessment, setIncludeAssessment] = useState(true);
-  // Off by default: a report going to a doctor should not carry the patient's
-  // debt (docs/03-TIMELINE-PDF.md § 4).
+  // Off by default: a report going to a doctor should not show the patient's debt.
   const [includeFinancials, setIncludeFinancials] = useState(false);
 
   function close() {

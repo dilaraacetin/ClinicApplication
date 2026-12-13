@@ -1,13 +1,8 @@
--- Make `approve_overtime` fail loudly instead of quietly doing nothing.
+-- `approve_overtime` raises when no row changed.
 --
--- RLS filters rows rather than raising, so an UPDATE by a role without a
--- matching policy touches zero rows and still returns success. The original
--- function inherited that behaviour: a therapist tapping "Onayla" would get a
--- silent no-op that the client reported as done.
---
--- The function now reports how many records it changed and raises when that is
--- none, so the client can tell "approved" from "refused". The approver identity
--- and timestamp are still stamped by the trigger on overtime_records.
+-- RLS filters rows rather than raising, so an UPDATE without a matching policy
+-- touches zero rows and still succeeds. Raising lets the client tell "approved"
+-- from "refused". Approver and timestamp are stamped by the overtime_records trigger.
 
 create or replace function public.approve_overtime(p_overtime_id uuid, p_approved boolean)
 returns void

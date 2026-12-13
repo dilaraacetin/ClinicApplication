@@ -1,11 +1,8 @@
--- RLS policies (docs/01-BACKEND.md § 3).
+-- RLS policies.
 --
--- Ground rule: RLS is ON for every table and every row must satisfy
--- `clinic_id = current_clinic_id()`. Role separation sits on top of that.
--- Access control is not a matter of hiding UI; it is enforced here.
---
--- Policies are written out one per operation (select/insert/update/delete) so
--- each one's rationale can be read on its own.
+-- RLS is on for every table and every row must satisfy
+-- `clinic_id = current_clinic_id()`; role separation sits on top of that.
+-- Policies are written per operation so each rationale stands on its own.
 
 -- The anon role has no business with any table; everything is scoped to a signed-in user.
 revoke all on all tables in schema public from anon;
@@ -13,11 +10,9 @@ revoke all on all tables in schema public from anon;
 -- ---------------------------------------------------------------------------
 -- Which patients a therapist may access
 --
--- A therapist sees their own primary patients. They also gain access when
--- standing in for a colleague: when there is a non-cancelled appointment
--- between them and the patient within a nearby window (last 30 days / next 30
--- days). The window leaves reasonable room to prepare before a session and to
--- write notes or amendments afterwards, without granting open-ended access.
+-- A therapist sees their own primary patients, plus any patient they have a
+-- non-cancelled appointment with within ±30 days (standing in for a colleague).
+-- The window covers preparation and late notes without open-ended access.
 -- ---------------------------------------------------------------------------
 
 create or replace function public.can_access_patient(p_patient_id uuid)
@@ -70,8 +65,7 @@ create policy clinics_update on public.clinics
 alter table public.profiles enable row level security;
 
 -- All roles read the clinic's profiles: the calendar legend, appointment
--- assignment and note signatures all need therapist names. The readable columns
--- are only name, title and role anyway.
+-- assignment and note signatures need therapist names. No column is sensitive.
 create policy profiles_select on public.profiles
   for select to authenticated
   using (clinic_id = public.current_clinic_id());
@@ -175,11 +169,9 @@ create policy patients_delete on public.patients
 -- ---------------------------------------------------------------------------
 -- patient_packages / payments
 --
--- DECISION NOTE (docs/01-BACKEND.md § 3): price and payment information is not
--- hidden from the therapist role. A therapist only reads the package records of
--- patients they can access, which is required to render the "4/10 sessions left"
--- badge. If hiding prices becomes a requirement, a column-masking view can be
--- added in a later release; no schema change is needed.
+-- Price and payment information is not hidden from therapists: they read the
+-- packages of patients they can access, which the remaining-sessions badge
+-- needs. Hiding prices later would only take a column-masking view.
 -- ---------------------------------------------------------------------------
 alter table public.patient_packages enable row level security;
 alter table public.payments enable row level security;
@@ -230,8 +222,8 @@ create policy payments_write on public.payments
 -- ---------------------------------------------------------------------------
 alter table public.appointments enable row level security;
 
--- A therapist sees only their own schedule (docs/00-PROJE-GENEL.md § 3):
--- other therapists' appointments are invisible to them in the calendar.
+-- A therapist sees only their own schedule; other therapists' appointments are
+-- invisible to them.
 create policy appointments_select on public.appointments
   for select to authenticated
   using (
@@ -276,8 +268,8 @@ create policy appointments_delete on public.appointments
 -- ---------------------------------------------------------------------------
 alter table public.session_notes enable row level security;
 
--- The receptionist sees the clinical content of session notes (docs § 3);
--- a therapist sees their own notes and those of patients they can access.
+-- The receptionist sees the clinical content of session notes; a therapist sees
+-- their own notes and those of patients they can access.
 create policy session_notes_select on public.session_notes
   for select to authenticated
   using (
@@ -388,10 +380,9 @@ create policy overtime_records_write on public.overtime_records
 -- ---------------------------------------------------------------------------
 alter table public.audit_logs enable row level security;
 
--- Admin-only read. There is deliberately NO insert policy: rows are written
--- exclusively by `security definer` triggers and the log_patient_access RPC, so
--- a client cannot write a log entry directly and forged records are impossible.
--- There is no update/delete policy either, and the privileges are revoked too.
+-- Admin-only read. There is deliberately no insert policy: rows are written only
+-- by `security definer` triggers and log_patient_access, so a client cannot
+-- forge an entry. Update/delete have no policy and their privileges are revoked.
 create policy audit_logs_select on public.audit_logs
   for select to authenticated
   using (clinic_id = public.current_clinic_id() and public.is_admin());

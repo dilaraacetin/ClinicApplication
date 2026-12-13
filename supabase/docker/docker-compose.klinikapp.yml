@@ -1,9 +1,8 @@
 # KlinikApp security layer — applied on top of the upstream docker-compose.yml.
 #
-# This file is OURS; upstream updates (docker/update.sh) will not overwrite it.
-# The values here enforce the KVKK technical measures from
-# docs/00-PROJE-GENEL.md § 7.4 in production. The local CLI stack reads the same
-# policies from ../config.toml; the two environments must stay in sync.
+# Not part of upstream, so docker/update.sh does not overwrite it. Enforces the
+# KVKK technical measures in production; ../config.toml holds the same policies
+# for the local CLI stack, and the two must stay in sync.
 #
 # Usage:
 #   docker compose -f docker-compose.yml -f docker-compose.klinikapp.yml up -d
@@ -14,16 +13,14 @@ services:
   auth:
     environment:
       # --- Sign-up disabled ---
-      # The upstream .env.example ships with DISABLE_SIGNUP=false. Only an admin
-      # creates accounts (docs/00-PROJE-GENEL.md § 3), so this is pinned here to
-      # stop a careless .env from turning the clinic API into an open registration
-      # endpoint — deliberately not overridable from .env.
+      # Upstream .env.example ships with DISABLE_SIGNUP=false. Only an admin
+      # creates accounts, so this is pinned and deliberately not overridable
+      # from .env.
       GOTRUE_DISABLE_SIGNUP: "true"
 
       # --- Session lifetime limits ---
-      # jwt_expiry alone is not enough, because refresh token rotation can extend
-      # a session indefinitely. Even if a clinic device falls into the wrong
-      # hands, the session dies within a shift.
+      # Refresh token rotation can extend a session indefinitely, so jwt_expiry
+      # alone does not end it. A lost clinic device's session ends within a shift.
       GOTRUE_SESSIONS_TIMEBOX: ${GOTRUE_SESSIONS_TIMEBOX:-12h}
       GOTRUE_SESSIONS_INACTIVITY_TIMEOUT: ${GOTRUE_SESSIONS_INACTIVITY_TIMEOUT:-2h}
 
@@ -40,15 +37,11 @@ services:
   # ---------------------------------------------------------------------------
   # Edge functions
   #
-  # Upstream's `functions` service passes only the Supabase variables, so our
-  # own settings never reached the container. The effect was silent and bad:
-  # `KLINIK_SMS_PROVIDER` came back undefined, the sender fell through to
-  # dry-run, and the run reported success — a production deployment that
-  # believed it was texting patients and was not.
+  # Upstream's `functions` service passes only the Supabase variables; without
+  # these lines an unset KLINIK_SMS_PROVIDER silently falls back to dry-run.
   #
-  # The `KLINIK_` prefix is deliberate. Upstream's .env.example already defines
-  # SMS_PROVIDER for GoTrue's phone-OTP provider; sharing the name would mean
-  # one of the two silently reading the other's configuration.
+  # The `KLINIK_` prefix avoids upstream's SMS_PROVIDER, which configures
+  # GoTrue's phone-OTP provider.
   # ---------------------------------------------------------------------------
   functions:
     environment:
@@ -64,7 +57,7 @@ services:
       # each clinic's own timezone from the database.
       KLINIK_TIMEZONE: ${KLINIK_TIMEZONE:-Europe/Istanbul}
 
-      # Where an employee invitation lands (docs/04 § 3.2). Must also appear in
+      # Where an employee invitation lands. Must also appear in
       # the auth server's additional_redirect_urls.
       INVITE_REDIRECT_URL: ${INVITE_REDIRECT_URL:-klinikapp://set-password}
 

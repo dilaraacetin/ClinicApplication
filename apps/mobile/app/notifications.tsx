@@ -46,10 +46,8 @@ const TYPE_TONES: Partial<Record<NotificationType, 'danger' | 'warning'>> = {
 };
 
 /**
- * The notification centre (docs/05 § 3).
- *
- * This is the detailed copy: it runs against our own server, so a row here may
- * name the patient — unlike the push that pointed at it.
+ * The notification centre. Rows are read from the clinic's own server, so
+ * unlike the push that pointed here, a row may name the patient.
  */
 export default function NotificationsScreen() {
   const router = useRouter();

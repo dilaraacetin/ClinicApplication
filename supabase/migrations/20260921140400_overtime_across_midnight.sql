@@ -1,16 +1,8 @@
--- Stop losing overtime when a session runs past midnight.
+-- Overtime for sessions that run past midnight.
 --
--- The previous calculation subtracted two time-of-day values:
---     local_end::time - schedule_end
--- A session ending at 00:30 against a schedule ending at 18:00 produced
--- -17:30, the `overtime_minutes <= 0` guard returned early, and the record was
--- silently never created. The work_date was also derived from the END of the
--- session, so an overnight session was attributed to the following day and
--- matched against that day's schedule.
---
--- Both are fixed by anchoring on the session START — that is the shift the
--- session belongs to — and comparing full timestamps rather than clock times.
--- For a session wholly inside one day the result is unchanged.
+-- The work date is taken from the session start (the shift it belongs to), and
+-- full timestamps are compared rather than clock times, so a session ending at
+-- 00:30 against an 18:00 schedule end still yields overtime.
 
 create or replace function public.appointments_track_overtime()
 returns trigger

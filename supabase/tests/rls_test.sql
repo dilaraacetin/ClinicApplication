@@ -1,16 +1,8 @@
 -- ===========================================================================
--- RLS and access-control tests (pgTAP)
---
--- Run with:  supabase test db
---
--- The tests rely on the seed data (supabase/seed/). Role behaviour is measured
--- by impersonating the user's JWT:
---   set local role authenticated;
---   set local request.jwt.claims = '{"sub": "<auth.users.id>", ...}';
---
--- Note: when RLS blocks a SELECT/UPDATE it does not raise, it filters rows.
--- So the "cannot see" / "cannot change" tests assert an empty result or an
--- unchanged value; only an INSERT violation raises.
+-- RLS and access-control tests (pgTAP). Rely on the seed data and impersonate
+-- users via request.jwt.claims. RLS filters a blocked SELECT/UPDATE instead of
+-- raising, so "cannot see/change" tests assert an empty result or an unchanged
+-- value; only an INSERT violation raises.
 -- ===========================================================================
 
 begin;
@@ -74,7 +66,6 @@ select throws_ok(
   'An audit log row CANNOT be modified, not even by an admin'
 );
 
--- The single RPC behind the Team & overtime screen returns data to an admin.
 select isnt_empty(
   $$ select 1 from public.get_team_overview(current_date) $$,
   'get_team_overview returns therapist rows to an admin'
@@ -180,8 +171,7 @@ select is_empty(
   'Therapist CANNOT see the audit logs'
 );
 
--- There is no UPDATE policy for a therapist: the query does not raise, it simply
--- touches no rows. The record must stay 'pending'.
+-- No UPDATE policy for a therapist: the update touches no rows.
 update public.overtime_records
 set status = 'approved'
 where therapist_id = 'b0000000-0000-0000-0000-000000000002';
@@ -193,10 +183,8 @@ select is(
   'Therapist CANNOT approve their own overtime'
 );
 
--- A therapist must not be able to hand themselves access to an arbitrary
--- patient. can_access_patient() keys off "has a non-cancelled appointment with
--- them", so booking one, or re-pointing an existing one, would otherwise be a
--- self-service escalation.
+-- can_access_patient() keys off "has a non-cancelled appointment", so booking
+-- or re-pointing one would let a therapist grant themselves access.
 select throws_ok(
   $$ insert into public.appointments
        (clinic_id, patient_id, therapist_id, room_id, starts_at, ends_at)
@@ -278,22 +266,13 @@ select isnt_empty(
 );
 
 -- ---------------------------------------------------------------------------
--- Every policy must call its helpers once per query, not once per row
+-- Every policy calls its helpers once per query, not once per row
 --
--- Finding B2. A policy written `clinic_id = current_clinic_id()` re-runs that
--- function for every row Postgres examines, so the cost of checking who you
--- are gets multiplied by the size of the clinic. 42 of 45 policies did it, and
--- a therapist opening the revenue screen waited five seconds for the answer.
---
--- Wrapped as `(select current_clinic_id())` the expression contains no column
--- reference, so it becomes an InitPlan: evaluated once, before the scan.
---
--- This is asserted rather than remembered because the failure is invisible.
--- Nothing breaks when a new policy is written the slow way; it simply gets
--- slower as the clinic grows, and only at a scale nobody develops against.
--- can_access_patient is included for the same reason: it takes the row's own
--- id, so it cannot be hoisted at all and belongs nowhere near a policy —
--- accessible_patient_ids() is the set form the policies test membership of.
+-- `clinic_id = current_clinic_id()` re-runs the function for every row scanned;
+-- `(select current_clinic_id())` has no column reference, so it becomes an
+-- InitPlan evaluated once. A slow policy breaks nothing visibly, hence this check.
+-- can_access_patient takes the row's id and cannot be hoisted at all; policies
+-- use the set form accessible_patient_ids() instead.
 -- ---------------------------------------------------------------------------
 select is_empty(
   $$ with stripped as (
@@ -308,17 +287,15 @@ select is_empty(
      )
      select policy from stripped
      where expr ~ '(current_clinic_id|current_profile_role|current_profile_id|is_admin|can_access_patient)\(' $$,
-  'No policy calls a helper function per row (finding B2)'
+  'No policy calls a helper function per row'
 );
 
 -- ---------------------------------------------------------------------------
--- is_admin() answers false, not NULL (finding B16)
+-- is_admin() answers false, not NULL
 --
--- `current_profile_role() = 'admin'` is NULL for a caller with no active
--- profile. In a USING clause or a WHERE that behaves as false, which is why it
--- went unnoticed — but `not NULL` is NULL and `if NULL then raise` does not
--- raise, so every guard written `if not public.is_admin()` was open to such a
--- caller. This pins the answer rather than the convention.
+-- For a caller with no active profile the comparison is NULL; `not NULL` is
+-- NULL and `if NULL then raise` does not raise, so `if not public.is_admin()`
+-- guards would let such a caller through.
 -- ---------------------------------------------------------------------------
 reset role;
 set local role anon;
@@ -326,15 +303,14 @@ set local role anon;
 select is(
   public.is_admin(),
   false,
-  'is_admin() is false for a caller with no profile, not NULL (finding B16)'
+  'is_admin() is false for a caller with no profile, not NULL'
 );
 
 -- ---------------------------------------------------------------------------
--- Reports are an admin module (finding B13-e)
+-- Reports are admin-only
 --
--- docs/00-PROJE-GENEL.md § 3 puts reports with the admin; the screen says so
--- too, but a screen saying so is courtesy. RLS alone was not enough: a
--- therapist could call these and get the figures for their own patients.
+-- Enforced in the function: RLS alone would let a therapist read the figures
+-- for their own patients.
 -- ---------------------------------------------------------------------------
 reset role;
 set local role authenticated;

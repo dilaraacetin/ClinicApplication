@@ -28,8 +28,7 @@ export function NewPatientSheet({ visible, onClose, onCreated }: Props) {
   const [phone, setPhone] = useState('');
   const [diagnosis, setDiagnosis] = useState('');
   const [therapistId, setTherapistId] = useState<string | null>(null);
-  // Printed on the patient report's identity block; optional, so "other" and
-  // "unstated" stay distinguishable.
+  // Optional (printed on the report), so "other" and "unstated" stay distinct.
   const [gender, setGender] = useState<Gender | null>(null);
 
   function reset() {

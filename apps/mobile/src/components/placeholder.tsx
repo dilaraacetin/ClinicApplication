@@ -6,13 +6,13 @@ import { colors, spacing, typography } from '@/lib/theme';
 
 type PlaceholderProps = {
   title: string;
-  /** Which phase delivers this screen — docs/00-PROJE-GENEL.md § 8. */
+  /** Shown as a badge, e.g. the phase that delivers the screen. */
   phase: string;
   /** One-sentence summary of what the screen will do. */
   summary: string;
 };
 
-/** Phase 0 stub screen. Exists so routing and navigation work; replaced when its phase lands. */
+/** Stub screen for routes that are not built yet. */
 export function Placeholder({ title, phase, summary }: PlaceholderProps) {
   return (
     <Screen safeAreaBottom={false}>

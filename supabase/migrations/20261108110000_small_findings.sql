@@ -1,40 +1,14 @@
 -- ===========================================================================
--- The remaining small findings from docs/test-raporu-2026-10-02.md:
--- B13-a, B13-d, B13-e, B15 and B16.
---
--- None of them is urgent on its own. They are here together because each one
--- is a place where a rule is stated in a way that happens to work rather than
--- in a way that cannot fail, and that is worth closing while the findings are
--- still in front of us.
---
--- Not included: B12. The report asks the client to retry once on a deadlock
--- (40P01) so the second attempt returns the real "this slot is taken" error.
--- That already happens — `mutations: { retry: 1 }` in lib/query-client.ts
--- retries every failed write once, and by then the other transaction has
--- committed, so the retry gets 23P01 and the user sees the right sentence. No
--- change was needed; a comment was added there instead, because the retry is
--- now load-bearing for two separate findings.
+-- Small hardening fixes: is_admin() never returns NULL, measurements are
+-- stamped with their recorder, clinics can be deleted despite the audit
+-- trigger, and the revenue reports are admin-only with a bounded range.
 -- ===========================================================================
 
 -- ---------------------------------------------------------------------------
--- B16 · is_admin() answered NULL instead of false
---
--- `current_profile_role() = 'admin'` is NULL when the caller has no active
--- profile, so is_admin() was NULL rather than false. In a policy's USING
--- clause and in a WHERE that makes no difference — both exclude the row. But
--- `not NULL` is NULL, and `if NULL then raise` does not raise, so every guard
--- written `if not public.is_admin() then` was open to a caller with no
--- profile.
---
--- Nothing was exploitable through it: the one unguarded instance
--- (overtime_records_stamp_approval) sits behind an RLS policy that refuses the
--- write first, and the other call sites test `actor is null` beforehand. It
--- was a trap waiting for the next guard somebody writes, which is reason
--- enough.
---
--- Returning false cannot widen anything. Everywhere NULL was used it already
--- behaved as false; the only place the two differ is under `not`, and there
--- false is the safe answer.
+-- is_admin() returns false, not NULL, for a caller with no active profile.
+-- `not NULL` is NULL and `if NULL then raise` does not raise, so a NULL would
+-- open every `if not public.is_admin() then` guard. Elsewhere NULL already
+-- behaved as false, so this cannot widen access.
 -- ---------------------------------------------------------------------------
 create or replace function public.is_admin()
 returns boolean
@@ -43,21 +17,13 @@ stable
 security definer
 set search_path = ''
 as $$
-  -- coalesce, not a bare comparison: see the note above. A caller with no
-  -- active profile is not an admin, and must not be able to make `not
-  -- is_admin()` evaluate to anything other than true.
+  -- coalesce so `not is_admin()` is true for a caller with no profile.
   select coalesce((select public.current_profile_role()) = 'admin', false);
 $$;
 
 -- ---------------------------------------------------------------------------
--- …and the guard that depended on the old answer
---
--- overtime_records_stamp_approval was the odd one out among the restriction
--- triggers: notifications_restrict_update, clinics_restrict_columns and
--- profiles_restrict_self_update all let the service role through explicitly,
--- and this one let it through only by accident, because is_admin() came back
--- NULL for a caller with no profile. With is_admin() fixed, the exemption has
--- to be stated.
+-- The service role is exempted explicitly, like the other restriction
+-- triggers; it has no profile, so is_admin() is false for it.
 -- ---------------------------------------------------------------------------
 create or replace function public.overtime_records_stamp_approval()
 returns trigger
@@ -81,16 +47,9 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- B13-a · recorded_by was whatever the client said it was
---
--- patient_measurements.recorded_by came straight from the request, so a
--- therapist could file a measurement under reception's name — and because
--- patient_measurements_update keys on recorded_by, that also handed the right
--- to edit it to somebody who never took it.
---
--- The honest client already sends its own profile id, so stamping it changes
--- nothing for the app and removes the choice from a crafted request. Same
--- reasoning as session_notes, which has always signed itself.
+-- recorded_by is stamped from the session, not taken from the request:
+-- patient_measurements_update keys on it, so a forged value would grant edit
+-- rights to someone else. session_notes signs itself the same way.
 -- ---------------------------------------------------------------------------
 create or replace function public.patient_measurements_stamp_recorder()
 returns trigger
@@ -115,22 +74,10 @@ create trigger patient_measurements_stamp_recorder_trigger
   for each row execute function public.patient_measurements_stamp_recorder();
 
 -- ---------------------------------------------------------------------------
--- B15 · a clinic could not be deleted at all
---
--- The audit trigger writes a row FOR the delete, that row carries the
--- clinic_id, and audit_logs.clinic_id references clinics — so deleting a
--- clinic failed on its own audit entry. Nothing in the app deletes a clinic,
--- which is why nobody hit it; it stops being harmless the moment a clinic has
--- to be offboarded, and a KVKK erasure request can force exactly that.
---
--- The audit row is skipped rather than kept, because there is nothing for it
--- to be kept in: audit_logs.clinic_id cascades, so a deleted clinic's entire
--- trail goes with it. A row recording "this clinic was deleted", stored inside
--- the trail that is being deleted, cannot outlive the thing it describes.
---
--- This makes the delete possible, not safe. Real offboarding means exporting
--- the clinic's records first and getting somebody to confirm it; this only
--- stops the database from refusing on a technicality.
+-- Deleting a clinic must not write an audit row: it would reference the clinic
+-- being deleted and fail the foreign key. audit_logs.clinic_id cascades, so the
+-- whole trail goes with the clinic anyway. Needed for offboarding (e.g. a KVKK
+-- erasure request); exporting the records first is a separate process.
 -- ---------------------------------------------------------------------------
 create or replace function public.audit_write()
 returns trigger
@@ -144,9 +91,7 @@ declare
   row_id uuid;
   changed text[];
 begin
-  -- See the note above: the entry would reference a clinic that no longer
-  -- exists, and the trail it would live in is cascading away in the same
-  -- statement.
+  -- No audit row for a deleted clinic; its trail cascades away.
   if tg_op = 'DELETE' and tg_table_name = 'clinics' then
     return old;
   end if;
@@ -160,7 +105,7 @@ begin
   );
   row_id := (row_data ->> 'id')::uuid;
 
-  -- ONLY the names of the changed fields are kept; their values are never logged.
+  -- Only the names of changed fields are kept, never their values.
   if tg_op = 'UPDATE' then
     select array_agg(key)
     into changed
@@ -188,22 +133,8 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- B13-d and B13-e · the revenue reports
---
--- Two things were wrong with them and neither was the arithmetic.
---
--- p_months was unbounded, so get_monthly_revenue(100000) walked off the end of
--- the calendar and raised `22008 timestamp out of range`. Clamped to 1..36:
--- below that there is nothing to chart, above it the chart is unreadable.
---
--- And both functions were callable by a therapist. Reports are an admin module
--- (docs/00-PROJE-GENEL.md § 3) and the screen already says so, but the screen
--- saying so is courtesy — the rule belongs here. Until finding B2 was fixed
--- this also let a therapist start an eight-second query; that part is no
--- longer true, and the access rule is reason enough on its own.
---
--- The bodies are unchanged. They are wrapped in plpgsql only so that there is
--- somewhere to put the guard, since a `language sql` function cannot raise.
+-- Revenue reports are an admin module; the rule is enforced here, not only by
+-- the screen. The bodies are plpgsql only so the guard can raise.
 -- ---------------------------------------------------------------------------
 create or replace function public.get_revenue_summary(p_from date, p_to date)
 returns table (
@@ -289,9 +220,8 @@ begin
     raise exception 'Raporlar yalnızca yöneticiye açıktır.' using errcode = '42501';
   end if;
 
-  -- Three years is already more than the chart can show legibly, and an
-  -- unbounded value walked off the end of the calendar: 100000 raised
-  -- `22008 timestamp out of range`.
+  -- Clamped to 1..36: very large values overflow the timestamp range (22008),
+  -- and more than three years is unreadable on the chart.
   months_wanted := least(greatest(coalesce(p_months, 6), 1), 36);
 
   return query

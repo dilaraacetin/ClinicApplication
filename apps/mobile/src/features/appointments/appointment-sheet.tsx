@@ -16,10 +16,7 @@ type Props = {
   onClose: () => void;
 };
 
-/**
- * Bottom sheet shown when a calendar block is tapped: the appointment's details
- * plus the three actions from docs/02-MOBILE.md § 3.4.
- */
+/** Bottom sheet for a tapped calendar block: the appointment's details and actions. */
 export function AppointmentSheet({ appointment, onClose }: Props) {
   const router = useRouter();
   const { role } = useSession();

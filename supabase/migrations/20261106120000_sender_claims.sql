@@ -1,38 +1,14 @@
--- ===========================================================================
--- Findings B5 and B6 from docs/test-raporu-2026-10-02.md
---
--- Two senders with the same flaw: they read a list of work, acted on it, and
--- only then wrote down that it was done. Nothing in between said "this one is
--- mine". Two runs overlapping — a cron firing twice, or one run taking longer
--- than the gap to the next — therefore did the same work twice.
---
--- The difference between these and the locking fixes in 20261106100000 is
--- that the expensive part happens OUTSIDE the database: an SMS costs money the
--- moment the provider accepts it, and a push has already buzzed a phone. A
--- lock cannot help, because the edge functions reach the database through
--- separate PostgREST calls and each one is its own transaction. What is needed
--- is a durable claim: a row that says the work is taken, written before the
--- work starts.
--- ===========================================================================
+-- Durable claims for the SMS and push senders, so overlapping runs do not do
+-- the same work twice. The expensive step happens outside the database and the
+-- edge functions use separate PostgREST transactions, so a lock cannot cover
+-- it; a claim row is written before the work starts.
 
 -- ---------------------------------------------------------------------------
--- B5 · a reminder could be sent, and billed, twice
---
--- The sender called the provider and then inserted the log row. The unique
--- index refused the second log, which reads like protection and is not: the
--- message had already gone out and been charged for. Measured in the report:
--- 5 appointments produced 10 SMS to the provider and 5 log rows, on all 5
--- attempts.
---
--- The claim is a log row written BEFORE the provider call, with status
--- 'pending'. Widening the unique index to cover it means the second run's
--- insert collides, so it skips that target instead of texting the patient
--- again. The row is then updated to 'sent' or 'failed' once the provider has
--- answered.
---
--- 'pending' deliberately does NOT count towards a clinic's SMS allowance
--- (sms_usage counts 'sent' and 'failed'): a claim that has not reached the
--- provider has cost nothing yet.
+-- SMS: the claim is a 'pending' log row written before the provider call. The
+-- unique index covers 'pending', so an overlapping run's insert collides and
+-- it skips the target. The row becomes 'sent' or 'failed' afterwards.
+-- 'pending' does not count towards the allowance (sms_usage counts 'sent' and
+-- 'failed'): nothing has been billed yet.
 -- ---------------------------------------------------------------------------
 alter table public.sms_logs
   drop constraint sms_logs_status_check;
@@ -52,22 +28,13 @@ comment on index public.sms_logs_one_per_appointment is
   'a second run colliding here has not yet called the provider.';
 
 -- ---------------------------------------------------------------------------
--- A claim that nobody finished
+-- Releasing abandoned claims. A run that dies after claiming leaves a pending
+-- row that blocks the appointment forever, and an index predicate cannot use
+-- now(), so the sender calls this at the start of every run.
 --
--- If a run dies between the claim and the provider's answer, the pending row
--- stays, and because the unique index covers pending, that appointment can
--- never be texted again. An index predicate cannot expire by itself — now()
--- is not immutable — so releasing the claim has to be an explicit step, and
--- the sender takes it at the start of every run.
---
--- A released claim becomes 'failed' rather than disappearing. Two reasons: it
--- is genuinely unknown whether the provider got the message, and 'failed'
--- counts against the retry budget in reminder_candidates, so a target that
--- keeps killing the run is attempted twice and then left alone instead of
--- forever.
---
--- Fifteen minutes is longer than any run should take and short enough that a
--- crash during the evening batch still clears before the next morning's.
+-- A released claim becomes 'failed': delivery is unknown, and 'failed' counts
+-- against the retry budget, so a target that keeps crashing the run is tried
+-- twice, not forever. Fifteen minutes exceeds any normal run.
 -- ---------------------------------------------------------------------------
 create or replace function public.release_stale_sms_claims()
 returns int
@@ -93,20 +60,10 @@ revoke execute on function public.release_stale_sms_claims() from public, anon, 
 grant execute on function public.release_stale_sms_claims() to service_role;
 
 -- ---------------------------------------------------------------------------
--- B6 · every push delivered twice
---
--- pending_push_notifications was a plain select, and pushed_at was written
--- only after the push had gone out. Two concurrent runs read the same rows:
--- in the report, both runs got all 20 of the same notifications, on all 5
--- attempts.
---
--- Reading and claiming now happen in one statement. `for update skip locked`
--- is what makes it work: the second run does not wait for the first and does
--- not see its rows either — it takes the next ones, or nothing.
---
--- The five-minute reclaim window is the crash case again. A run that dies
--- after claiming delays those pushes by five minutes instead of dropping
--- them, and the notification centre has had them all along regardless.
+-- Push: reading and claiming happen in one statement. With `for update skip
+-- locked` a concurrent run neither waits nor sees claimed rows; it takes the
+-- next ones or nothing. A claim older than five minutes is offered again, so a
+-- crashed run delays pushes rather than dropping them.
 -- ---------------------------------------------------------------------------
 alter table public.notifications
   add column claimed_at timestamptz;
@@ -116,13 +73,11 @@ comment on column public.notifications.claimed_at is
   'which means the push has actually gone out; a row claimed more than five '
   'minutes ago is treated as abandoned and offered again.';
 
--- The index this query needs, `notifications (created_at) where pushed_at is
--- null`, already exists from 20260927100000 and still serves the claiming
--- version unchanged.
+-- Served by the existing index on notifications (created_at) where pushed_at
+-- is null.
 
--- The note on the original still holds and is the more important half of this
--- function: `title` and `body` are ABSENT from the result. They are the part
--- that carries a patient's name, and the sender has no use for them.
+-- `title` and `body` are deliberately absent from the result: they can carry
+-- a patient's name and the sender does not need them.
 create or replace function public.pending_push_notifications(p_limit int default 200)
 returns table (
   id uuid,
@@ -142,8 +97,7 @@ as $$
     from public.notifications n
     where n.pushed_at is null
       and (n.claimed_at is null or n.claimed_at < now() - interval '5 minutes')
-      -- A backlog from an outage is not worth waking anyone for; the centre
-      -- still has every one of them.
+      -- Skip an old backlog; the notification centre still lists it.
       and n.created_at > now() - interval '1 day'
     order by n.created_at
     limit p_limit
@@ -180,18 +134,10 @@ revoke all on function public.pending_push_notifications(int) from public, authe
 grant execute on function public.pending_push_notifications(int) to service_role;
 
 -- ---------------------------------------------------------------------------
--- What a recipient may change about their own notification
---
--- The old guard listed the columns that must not change, which meant any
--- column added later was editable until somebody remembered to add it. That
--- had already happened: `pushed_at` was not on the list, so a recipient could
--- mark their own notification as pushed and the sender would skip it. Checked
--- against the running stack before this migration — the UPDATE succeeded.
---
--- `claimed_at` would have been the second instance of the same mistake, so
--- the guard is inverted instead. Naming what may change, the way
--- clinics_restrict_columns does, means every future column is protected
--- without anyone having to think about it.
+-- What a recipient may change about their own notification: an allowlist, like
+-- clinics_restrict_columns, so new columns such as `pushed_at` and `claimed_at`
+-- are protected by default. Otherwise a recipient could mark a notification as
+-- pushed and the sender would skip it.
 -- ---------------------------------------------------------------------------
 create or replace function public.notifications_restrict_update()
 returns trigger
@@ -209,8 +155,7 @@ begin
   into changed
   from jsonb_each(to_jsonb(new)) n
   where n.value is distinct from (to_jsonb(old) -> n.key)
-    -- Marking it read is the only thing the recipient does to it. The rest is
-    -- the record of what happened, not a note they can rewrite.
+    -- The recipient may only mark it read.
     and n.key <> 'read_at';
 
   if changed is not null then

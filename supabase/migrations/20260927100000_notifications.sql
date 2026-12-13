@@ -1,33 +1,24 @@
 -- ===========================================================================
--- Notifications: the in-app centre, and the generic push that wakes it up
--- (docs/05 § 2)
+-- Notifications: the in-app centre, and the generic push that points to it
 --
--- THE RULE THIS FILE EXISTS TO ENFORCE
---
--- A push notification travels through APNs and FCM, which are Apple's and
--- Google's servers, outside Türkiye. So a push may carry NO patient name, no
--- diagnosis, no health data — nothing but "something changed, come and look".
---
--- That is not left to whoever writes the next trigger to remember. The text a
--- push may contain is a COLUMN in `notification_types`, one fixed sentence per
--- type, and the sender reads it from there. `queue_notification` has no
--- parameter that reaches the push at all: its title and body go into the
--- `notifications` row, which never leaves our own server and sits behind RLS.
--- To leak a patient name into a push you would have to edit the catalogue, and
--- a pgTAP test reads every row of it.
+-- A push travels through APNs/FCM, outside Türkiye, so it may carry no patient
+-- name or health data. Push text is a fixed sentence per type in
+-- `notification_types`; `queue_notification` has no parameter that reaches the
+-- push. Its title and body go only into the RLS-protected `notifications` row.
+-- A pgTAP test checks every catalogue row.
 -- ===========================================================================
 
 -- ---------------------------------------------------------------------------
--- The catalogue (docs/05 § 2, "Bildirim kataloğu")
+-- The catalogue
 --
--- Reference data, so it lives in the migration rather than the seed: the
--- triggers below have foreign keys into it.
+-- Reference data, so it lives in the migration rather than the seed: other
+-- tables have foreign keys into it.
 -- ---------------------------------------------------------------------------
 create table public.notification_types (
   type text primary key,
-  -- Who this kind of notification is for. Drives the preferences screen.
+  -- Who this type is for; drives the preferences screen.
   audience text not null check (audience in ('therapist', 'admin')),
-  -- THE ONLY TEXT THAT MAY LEAVE THE COUNTRY. Fixed per type, never composed.
+  -- The only text sent in a push. Fixed per type, never composed.
   push_title text not null default 'KlinikApp',
   push_body text not null,
   -- Shown on Settings > Notifications.
@@ -75,9 +66,8 @@ values
 -- ---------------------------------------------------------------------------
 -- Devices
 --
--- Keyed on the auth user, not the profile: a token belongs to a device someone
--- signed in on. Notifications below are keyed on the profile, which is the
--- clinic identity — the two are deliberately different things.
+-- Keyed on the auth user, since a token belongs to a signed-in device.
+-- Notifications are keyed on the profile (the clinic identity).
 -- ---------------------------------------------------------------------------
 create table public.device_tokens (
   id uuid primary key default gen_random_uuid(),
@@ -93,8 +83,8 @@ create index device_tokens_user_idx on public.device_tokens (user_id);
 -- ---------------------------------------------------------------------------
 -- The notification centre
 --
--- This is where the detail lives — including the patient's name. It is on our
--- own server, behind RLS, and only the recipient can read it.
+-- Holds the full detail, including patient names; stays on the server, behind
+-- RLS, readable only by the recipient.
 -- ---------------------------------------------------------------------------
 create table public.notifications (
   id uuid primary key default gen_random_uuid(),
@@ -106,15 +96,11 @@ create table public.notifications (
   -- Route to open, e.g. `/session-note/<id>`.
   deep_link text,
   read_at timestamptz,
-  -- Queue bookkeeping. Null means the push has not been attempted yet; the
-  -- sender drains these. A row whose push fails is still readable in the app,
-  -- which is the point of separating the two.
+  -- Null means the push has not been attempted yet. A row whose push fails is
+  -- still readable in the app.
   pushed_at timestamptz,
-  /*
-   * Lets a generator say "this one, once". The note reminder keys on the
-   * appointment, the morning summary on the day. Without it, a cron run that
-   * fires twice would nag twice.
-   */
+  -- Makes a generator idempotent (e.g. the note reminder keys on the
+  -- appointment, the morning summary on the day).
   dedupe_key text,
   created_at timestamptz not null default now()
 );
@@ -130,7 +116,7 @@ create unique index notifications_dedupe_idx
   where dedupe_key is not null;
 
 -- ---------------------------------------------------------------------------
--- Preferences — a missing row means "on" (docs/05 § 2)
+-- Preferences — a missing row means "on"
 -- ---------------------------------------------------------------------------
 create table public.notification_preferences (
   profile_id uuid not null references public.profiles (id) on delete cascade,
@@ -148,31 +134,31 @@ alter table public.device_tokens enable row level security;
 alter table public.notifications enable row level security;
 alter table public.notification_preferences enable row level security;
 
--- The catalogue is labels and generic sentences; every role reads it to render
--- the preferences screen.
+-- The catalogue holds only labels and generic sentences; every role reads it
+-- for the preferences screen.
 create policy notification_types_select on public.notification_types
   for select to authenticated using (true);
 
--- A device token is the caller's own, on the device in their hand.
+-- A user manages only their own device tokens.
 create policy device_tokens_all on public.device_tokens
   for all to authenticated
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()));
 
--- Yours and nobody else's — not even an admin reads a therapist's notifications.
+-- Only the recipient reads a notification; admins included.
 create policy notifications_select on public.notifications
   for select to authenticated
   using (recipient_id = public.current_profile_id());
 
--- Marking something read is the only change a client may make; the trigger
--- below is what limits it to that column.
+-- Marking read is the only change a client may make; the trigger below limits
+-- it to that column.
 create policy notifications_update on public.notifications
   for update to authenticated
   using (recipient_id = public.current_profile_id())
   with check (recipient_id = public.current_profile_id());
 
--- No insert policy: rows arrive from triggers and the sender, under the
--- service role. A client cannot write itself, or anyone else, a notification.
+-- No insert policy: rows come from triggers and the service role, so a client
+-- cannot create a notification.
 
 create policy notification_preferences_all on public.notification_preferences
   for all to authenticated
@@ -189,8 +175,7 @@ begin
     return new;
   end if;
 
-  -- Everything except read_at must survive untouched: the body is the record
-  -- of what happened, not a note the recipient can rewrite.
+  -- Only read_at may change; the content is a record of what happened.
   if new.id is distinct from old.id
     or new.clinic_id is distinct from old.clinic_id
     or new.recipient_id is distinct from old.recipient_id
@@ -216,13 +201,9 @@ create trigger notifications_restrict_update_trigger
 -- ---------------------------------------------------------------------------
 -- Producing a notification
 --
--- Every trigger and every cron generator goes through here, so the preference
--- check and the clinic lookup exist in exactly one place.
---
--- Note what this function does NOT take: anything that reaches a push. The
--- title and body it is given describe what happened, in full, for the in-app
--- centre. What gets pushed is `notification_types.push_body`, which the caller
--- cannot influence.
+-- Every trigger and cron generator goes through here, so the preference check
+-- and clinic lookup live in one place. Title and body are for the in-app centre
+-- only; the push uses `notification_types.push_body`.
 -- ---------------------------------------------------------------------------
 create or replace function public.queue_notification(
   p_recipient uuid,
@@ -245,12 +226,12 @@ begin
   from public.profiles p
   where p.id = p_recipient and p.is_active;
 
-  -- Someone who has left the clinic is not notified about it.
+  -- Inactive employees are not notified.
   if recipient_clinic is null then
     return null;
   end if;
 
-  -- A missing preference row means the type is on (docs/05 § 2).
+  -- A missing preference row means the type is on.
   if exists (
     select 1 from public.notification_preferences np
     where np.profile_id = p_recipient and np.type = p_type and not np.enabled
@@ -262,8 +243,7 @@ begin
     (clinic_id, recipient_id, type, title, body, deep_link, dedupe_key)
   values
     (recipient_clinic, p_recipient, p_type, p_title, p_body, p_deep_link, p_dedupe_key)
-  -- The dedupe index turns a repeated generator run into a no-op rather than
-  -- an error.
+  -- The dedupe index makes a repeated generator run a no-op.
   on conflict do nothing
   returning id into new_id;
 
@@ -275,7 +255,7 @@ grant execute on function public.queue_notification(uuid, text, text, text, text
   to service_role;
 
 -- ---------------------------------------------------------------------------
--- Reading your own centre
+-- Reading one's own notifications
 -- ---------------------------------------------------------------------------
 create or replace function public.unread_notification_count()
 returns int

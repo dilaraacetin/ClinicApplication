@@ -1,18 +1,13 @@
 /**
  * send-reminders — the clinic's outgoing SMS.
  *
- * Two jobs, because they are the same job with a different list and a
- * different sentence:
+ *   reminders         tomorrow's appointments; 18:00 daily, retry at 19:00.
+ *   cancellations     appointments cancelled after their reminder went out;
+ *                     every 15 minutes.
+ *   delivery-reports  fetches delivery status for sent messages.
  *
- *   reminders      tomorrow's patients, their appointment time. 18:00 daily,
- *                  with one retry an hour later.
- *   cancellations  appointments called off AFTER their reminder went out, so
- *                  the patient does not travel to a clinic expecting nobody.
- *                  Every quarter of an hour.
- *
- * Neither message can carry a health fact. That is not a convention this file
- * has to remember: the database functions return only the fields a message may
- * contain, so there is no diagnosis or note here to leak.
+ * The database functions return only the fields a message may contain, so no
+ * diagnosis or note ever reaches this code.
  *
  * Invoke:
  *   POST /functions/v1/send-reminders
@@ -20,6 +15,7 @@
  *   {}                              // tomorrow's reminders
  *   { "date": "2026-09-23" }        // a particular day's reminders
  *   { "mode": "cancellations" }     // the cancellation queue
+ *   { "mode": "delivery-reports" }  // delivery status polling
  */
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import {
@@ -46,15 +42,9 @@ type QuotaRow = {
 type SmsMode = 'reminders' | 'cancellations' | 'delivery-reports';
 
 /**
- * Which account a clinic's messages go out through.
- *
- * Model A is the default: one central account, billed to the subscription.
- * Model B is a clinic that entered its own credentials in Settings, and from
- * then on its own account is used — so the provider is resolved per clinic
- * rather than once per run, and the result is cached for the length of it.
- *
- * The decryption happens in `clinic_sms_config`, which only the service role
- * may call; the password never passes through the app.
+ * Resolves the sending account per clinic, cached for the run: the clinic's own
+ * credentials if set, otherwise the central account. `clinic_sms_config`
+ * decrypts the password and is callable by the service role only.
  */
 function providerResolver(supabase: SupabaseClient, fallback: SmsConfig) {
   const cache = new Map<string, SmsProvider>();
@@ -105,11 +95,7 @@ type SmsTarget = {
   local_time: string;
 };
 
-/**
- * The part that is identical for both jobs: quiet hours, the mobile check, the
- * provider call and the log row. Only the list and the sentence differ, and
- * both arrive as arguments.
- */
+/** Shared send path: quiet hours, claim, mobile check, provider call, log row. */
 async function deliver(
   supabase: SupabaseClient,
   providerFor: (clinicId: string) => Promise<SmsProvider>,
@@ -121,14 +107,11 @@ async function deliver(
   let failed = 0;
   let skipped = 0;
   let outOfHours = 0;
-  // Targets another run was already holding. Normally zero; a number here
-  // means two runs overlapped, which is worth seeing in the cron log.
+  // Targets held by an overlapping run; normally zero.
   let alreadyClaimed = 0;
 
   for (const target of targets) {
-    // Outside the clinic's waking hours nothing is sent and nothing is logged:
-    // this is a fact about when the run happened, not about the appointment,
-    // and the next legitimate run must still pick it up.
+    // Not logged, so the next run within hours still picks the target up.
     const hour = localHourIn(target.clinic_timezone);
     if (hour < QUIET_HOURS_START || hour >= QUIET_HOURS_END) {
       outOfHours += 1;
@@ -140,21 +123,10 @@ async function deliver(
     const message = compose(target);
 
     /*
-     * The claim, and the reason this function is shaped the way it is.
-     *
-     * The log row is written BEFORE the provider is called, as 'pending'. The
-     * unique index on (appointment_id, kind) covers pending as well as sent,
-     * so if another run already holds this target the insert collides here —
-     * before any money is spent.
-     *
-     * The old order was the other way round: send, then log. The index then
-     * refused only the second LOG, which looks like protection and is not.
-     * The report measured it: 5 appointments, 10 messages to the provider, 5
-     * log rows. The patient was texted twice and the clinic was billed twice.
-     *
-     * Masked number, because the log is a record that a message went out and
-     * not a copy of the patient's contact details. The mask comes from the
-     * database so there is only one definition of it.
+     * Claim before sending: the 'pending' row is inserted before the provider
+     * call, and the unique index on (appointment_id, kind) covers pending rows,
+     * so a concurrent run collides here before anything is sent or billed.
+     * Only the masked number (from the database) is stored.
      */
     const { data: claim, error: claimError } = await supabase
       .from('sms_logs')
@@ -172,9 +144,8 @@ async function deliver(
       .single();
 
     if (claimError) {
-      // 23505 is the expected case: another run owns this target. Anything
-      // else is a real problem, and sending without a log row would mean
-      // spending money we cannot account for, so neither is sent.
+      // 23505: another run owns this target. Any other error also skips the
+      // send, since a message without a log row cannot be accounted for.
       if (claimError.code === '23505') {
         alreadyClaimed += 1;
       } else {
@@ -184,9 +155,7 @@ async function deliver(
       continue;
     }
 
-    // A landline in a patient record is not an error worth failing the run for,
-    // but texting it costs money and reaches nobody. This one IS logged: the
-    // number needs fixing, and the log is where that becomes visible.
+    // Non-mobile numbers are logged as skipped so the record can be fixed.
     const result = isMobileNumber(phone)
       ? await provider.send({ phone, text: message })
       : ({ status: 'skipped', reason: 'Cep telefonu değil.' } as const);
@@ -196,7 +165,6 @@ async function deliver(
       .update({
         status: result.status,
         provider_message_id: result.status === 'sent' ? result.providerMessageId : null,
-        // Why there was no delivery — an error for a failure, a reason for a skip.
         error:
           result.status === 'failed'
             ? result.error
@@ -208,10 +176,9 @@ async function deliver(
 
     if (resolveError) {
       /*
-       * The message is already gone; only our record of it is wrong. Left as
-       * 'pending', release_stale_sms_claims turns it into 'failed' after
-       * fifteen minutes, which counts against the retry budget rather than
-       * freeing the target for an unlimited number of re-sends.
+       * The message is already sent. The row stays 'pending' until
+       * release_stale_sms_claims marks it 'failed' after 15 minutes, which
+       * counts against the retry budget.
        */
       console.error(`sms_logs update failed for ${target.appointment_id}: ${resolveError.message}`);
     }
@@ -230,17 +197,12 @@ function env(name: string): string | undefined {
 }
 
 /**
- * Reminders go out between these hours, in the clinic's own time.
- *
- * The cron job fires at 18:00, well inside the window, so this guards the other
- * ways the function gets called: a hand-run during a night of debugging, a
- * mis-entered crontab, a server whose clock is in UTC. Nobody's phone should
- * light up at three in the morning because of a deployment mistake.
+ * Send window in the clinic's local time. Guards against manual runs, a wrong
+ * crontab or a UTC server clock.
  */
 const QUIET_HOURS_START = 9;
 const QUIET_HOURS_END = 20;
 
-/** The hour it is right now where the clinic is. */
 function localHourIn(timeZone: string): number {
   return Number(
     new Intl.DateTimeFormat('en-GB', {
@@ -273,16 +235,13 @@ Deno.serve(async (request) => {
     return Response.json({ error: 'Sunucu yapılandırması eksik.' }, { status: 500 });
   }
 
-  // The caller must present the service role key. `get_reminder_targets` is
-  // granted to service_role alone, so a user token gets nothing anyway — this
-  // just fails early with a clear answer.
+  // The RPCs are granted to service_role only; this just fails early.
   const authorization = request.headers.get('Authorization') ?? '';
   if (authorization !== `Bearer ${serviceRoleKey}`) {
     return Response.json({ error: 'Yetkisiz.' }, { status: 401 });
   }
 
-  // Only used to work out which day "tomorrow" is before any clinic row has
-  // been read; each message is then judged against its own clinic's zone.
+  // Only decides which day is "tomorrow"; quiet hours use each clinic's zone.
   const timeZone = env('KLINIK_TIMEZONE') ?? 'Europe/Istanbul';
 
   let targetDate = tomorrowIn(timeZone);
@@ -302,9 +261,7 @@ Deno.serve(async (request) => {
     auth: { persistSession: false },
   });
 
-  // Deliberately NOT `SMS_*`: upstream's .env.example already uses that prefix
-  // for GoTrue's phone-OTP provider, and a collision there would either hijack
-  // our settings or silently leave us in dry-run.
+  // Not `SMS_*`: upstream uses that prefix for GoTrue's phone-OTP provider.
   const central: SmsConfig = {
     provider: env('KLINIK_SMS_PROVIDER') ?? 'dry-run',
     apiUrl: env('KLINIK_SMS_API_URL'),
@@ -316,10 +273,7 @@ Deno.serve(async (request) => {
   const providerFor = providerResolver(supabase, central);
 
   // ---------------------------------------------------------------------------
-  // Delivery reports: what the network made of what we sent
-  //
-  // `status = 'sent'` only ever meant the provider accepted the message. This
-  // is where a wrong number or a disconnected line stops looking like success.
+  // Delivery reports. `sent` only means the provider accepted the message.
   // ---------------------------------------------------------------------------
   if (mode === 'delivery-reports') {
     const { data, error } = await supabase.rpc('pending_delivery_reports', { p_limit: 50 });
@@ -335,8 +289,6 @@ Deno.serve(async (request) => {
 
     for (const row of rows) {
       const provider = await providerFor(row.clinic_id);
-      // A provider we have not taught to answer this leaves its messages
-      // un-reported rather than blocking the ones we have.
       if (!provider.queryDelivery) continue;
 
       const report = await provider.queryDelivery(row.provider_message_id);
@@ -367,14 +319,9 @@ Deno.serve(async (request) => {
   }
 
   /*
-   * Claims left behind by a run that died between taking a target and hearing
-   * back from the provider. The unique index covers pending rows, so until
-   * they are released those appointments can never be texted again.
-   *
-   * Released rather than deleted, and released to 'failed': it is genuinely
-   * unknown whether the provider got the message, and 'failed' counts against
-   * the retry budget, so a target that keeps killing the run is tried twice
-   * and then left alone instead of forever.
+   * Releases 'pending' claims left by a run that died mid-send; otherwise the
+   * unique index blocks those appointments forever. They become 'failed', since
+   * delivery is unknown, which counts against the two-attempt retry budget.
    */
   const { data: released, error: releaseError } = await supabase.rpc('release_stale_sms_claims');
   if (releaseError) {
@@ -384,7 +331,7 @@ Deno.serve(async (request) => {
   }
 
   // ---------------------------------------------------------------------------
-  // Cancellations: a short second message for an appointment already announced
+  // Cancellations
   // ---------------------------------------------------------------------------
   if (mode === 'cancellations') {
     const { data, error } = await supabase.rpc('get_cancellation_targets');
@@ -428,13 +375,8 @@ Deno.serve(async (request) => {
 
   const targets = (data ?? []) as SmsTarget[];
 
-  /*
-   * What the clinic allowance held back.
-   *
-   * The cron targets tomorrow, so a withheld reminder is not retried later —
-   * it is simply never sent. A cap that loses reminders quietly would be worse
-   * than no cap, so the numbers go into the response and the cron log.
-   */
+  // Reminders withheld by the clinic allowance are never retried, so they are
+  // reported in the response and the cron log.
   const { data: quota } = await supabase.rpc('sms_quota_report', { p_date: targetDate });
   const withheld = ((quota ?? []) as QuotaRow[]).filter((row) => row.withheld > 0);
 
@@ -451,12 +393,8 @@ Deno.serve(async (request) => {
       }),
   );
 
-  /*
-   * A failure that nobody hears about is the same as no reminder system.
-   * Summarised per clinic rather than per message: when the account runs out
-   * of credit every send fails at once, and forty notifications say nothing
-   * that one does not.
-   */
+  // Notifies admins, once per clinic: an empty credit balance fails every send
+  // at once.
   if (failed > 0) await supabase.rpc('report_sms_failures', { p_date: targetDate });
 
   // Patient names never reach the function's own logs.
@@ -466,7 +404,6 @@ Deno.serve(async (request) => {
       `${alreadyClaimed} held by another run`,
   );
 
-  // Loud, because this one needs somebody to do something about it.
   for (const row of withheld) {
     console.warn(
       `send-reminders ${targetDate}: ${row.clinic_name} SMS kotası doldu — ` +

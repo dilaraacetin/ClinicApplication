@@ -6,7 +6,7 @@ import { colors, spacing, typography } from '@/lib/theme';
 /**
  * What the app itself does with personal data.
  *
- * This is NOT the clinic's aydınlatma metni — that is a legal document each
+ * This is not the clinic's aydınlatma metni — that is a legal document each
  * clinic issues under its own name, with its own data controller details and
  * retention periods. What this screen states is only what the software does,
  * which is the part the app can answer for.

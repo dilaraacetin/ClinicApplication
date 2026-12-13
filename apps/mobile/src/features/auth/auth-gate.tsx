@@ -5,17 +5,16 @@ import { useSession } from './session';
 import { colors } from '@/lib/theme';
 
 /**
- * Route guard: signed-out users only ever see the login screen, signed-in users
- * never do. This is navigation convenience, not security — the data itself is
- * protected by RLS (docs/00-PROJE-GENEL.md § 3).
+ * Route guard: signed-out users only see the login screen, signed-in users never
+ * do. Navigation only; RLS protects the data.
  */
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const { session, isLoading } = useSession();
   const segments = useSegments();
   const router = useRouter();
 
-  // The login screen itself, not the whole (auth) group: the KVKK notice lives
-  // beside it and has to stay reachable from Settings too.
+  // Only the login screen, not the whole (auth) group: the KVKK notice there
+  // must stay reachable from Settings.
   const onLoginScreen = segments[0] === '(auth)' && segments[1] === 'login';
 
   useEffect(() => {

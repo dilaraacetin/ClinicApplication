@@ -37,9 +37,7 @@ export default function SettingsScreen() {
   const router = useRouter();
   const { profile, role, isAdmin, signOut } = useSession();
   const rooms = useRooms();
-  // Same source as the panel tile, so both badges show the same number. The
-  // previous count was "therapists with pending overtime", which disagreed with
-  // the panel's count of pending records.
+  // Same source as the panel tile, so both badges show the same number.
   const pendingApprovals = usePendingOvertimeCount();
   const [settingPin, setSettingPin] = useState(false);
   // Badged on the menu row so an invitation nobody accepted is visible without
@@ -64,7 +62,6 @@ export default function SettingsScreen() {
         </View>
       </Card>
 
-      {/* Floors and rooms */}
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>KATLAR VE SALONLAR</Text>
         {!isAdmin ? <Text style={styles.lockNote}>Yalnızca yönetici düzenler</Text> : null}
@@ -100,7 +97,6 @@ export default function SettingsScreen() {
         />
       </Card>
 
-      {/* Admin menu */}
       <AdminOnly>
         <Text style={styles.sectionTitle}>YÖNETİCİ MENÜSÜ</Text>
         <Card>

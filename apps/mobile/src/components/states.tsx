@@ -1,7 +1,4 @@
-/**
- * Three states every list needs: loading skeleton, empty state and error state
- * (docs/02-MOBILE.md § 4).
- */
+/** Loading skeleton, empty state and error state for lists. */
 import { useEffect, useState } from 'react';
 import { Animated, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Button } from './button';

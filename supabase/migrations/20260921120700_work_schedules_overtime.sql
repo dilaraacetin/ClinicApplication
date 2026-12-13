@@ -51,12 +51,9 @@ create trigger overtime_records_set_updated_at
 -- ---------------------------------------------------------------------------
 -- Overtime generation
 --
--- When an appointment becomes 'completed', if the session ends after the
--- therapist's scheduled end for that day, a 'pending' record is created for the
--- difference. The admin approves or rejects it from the Therapist detail screen.
---
--- Times are evaluated in the clinic's time zone (Europe/Istanbul for Türkiye);
--- comparing in UTC would give the wrong answer across daylight-saving shifts.
+-- When an appointment is completed after the therapist's scheduled end for that
+-- day, a 'pending' record is created for the difference; the admin approves or
+-- rejects it. Times are compared in the clinic's time zone, not UTC.
 -- ---------------------------------------------------------------------------
 
 create or replace function public.appointments_track_overtime()

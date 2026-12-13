@@ -1,9 +1,6 @@
 /**
- * Patient timeline and measurements (docs/03-TIMELINE-PDF.md).
- *
- * The whole clinical history arrives in one call, already in date order, so
- * the screen does not stitch six queries together and get the ordering subtly
- * wrong. Events are heterogeneous, so each carries its own payload shape.
+ * Patient timeline and measurements. The whole history arrives from one RPC,
+ * already in date order; each event type carries its own payload shape.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query-keys';
@@ -59,8 +56,7 @@ type RawEvent = {
 
 function toEvent(row: RawEvent, index: number): TimelineEvent {
   const payload = row.payload ?? {};
-  // A grouped measurement has no single row behind it, so it falls back to a
-  // key built from its position — stable for a given response.
+  // A grouped measurement has no single row, so its key comes from its position.
   const id = row.entity_id ?? `${row.event_type}-${row.occurred_at}-${index}`;
   const base = { occurredAt: row.occurred_at, id };
 
@@ -125,10 +121,7 @@ export function usePatientTimeline(patientId: string) {
   });
 }
 
-/**
- * Opening the timeline is its own kind of access: it shows the patient's whole
- * history at once, so it is audited separately from the detail screen.
- */
+/** Viewing the whole history at once is audited separately from the detail screen. */
 export function useLogTimelineView(patientId: string) {
   return useQuery({
     queryKey: ['timeline-view', patientId],

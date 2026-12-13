@@ -1,14 +1,9 @@
--- Make log_patient_access honour the guarantee its own comment gives.
+-- log_patient_access requires can_access_patient().
 --
--- The function is security definer, so it bypasses RLS on patients. It only
--- checked that the patient belongs to the caller's clinic, which meant a 'read'
--- entry could be written for a patient the caller cannot actually read. The
--- audit log is a KVKK artefact (docs/00-PROJE-GENEL.md § 7.2); an entry in it
--- has to correspond to a real, permitted access.
---
--- The rejection reuses the "Patient not found." message on purpose: telling the
--- caller apart "exists but you may not see it" from "does not exist" would turn
--- this RPC into a patient-enumeration oracle for the clinic.
+-- The function is security definer and bypasses RLS; the audit log is a KVKK
+-- record, so a 'read' entry must correspond to a permitted access. The rejection
+-- reuses "Patient not found." on purpose, so the RPC cannot be used to
+-- enumerate patients the caller may not see.
 
 create or replace function public.log_patient_access(p_patient_id uuid)
 returns void

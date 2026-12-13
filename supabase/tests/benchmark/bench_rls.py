@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
 """Measure what RLS costs at the scale of an established clinic.
 
-Finding B2 in docs/test-raporu-2026-10-02.md says the policies call their
-helper functions once per ROW instead of once per query, and that a therapist
-opening the revenue screen waits eight seconds for it. Rewriting 42 policies on
-the strength of a report alone would be faith, not engineering, so this script
-exists to measure the claim, and then to measure the fix.
+For comparing policy rewrites: a policy that calls its helpers per row instead
+of once per query gets slower as the clinic grows.
 
     python3 supabase/tests/benchmark/bench_rls.py generate
     python3 supabase/tests/benchmark/bench_rls.py measure before
@@ -14,14 +11,9 @@ exists to measure the claim, and then to measure the fix.
     python3 supabase/tests/benchmark/bench_rls.py compare before after
     python3 supabase/tests/benchmark/bench_rls.py cleanup
 
-`measure` records two things, and the second matters more than the first:
-
-  * how long each query takes, per role;
-  * WHICH ROWS each role can see, per table, as a checksum.
-
-A policy rewrite that makes things fast and quietly widens what a therapist can
-read would be far worse than the slowness it cured. `compare` fails loudly if
-any checksum moved.
+`measure` records how long each query takes per role, and a checksum of which
+rows each role can see per table. `compare` fails if any checksum moved: a
+faster policy that widens access is a regression.
 
 The data lives in a clinic of its own, so `cleanup` is a single delete and the
 seed is never touched.
@@ -38,7 +30,7 @@ import time
 CLINIC = "cbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb01"
 FLOOR = "dbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb01"
 
-# Roughly the shape the report measured: a two-year clinic.
+# A two-year clinic.
 PATIENTS = 2000
 THERAPISTS = 6
 DAYS = 700
@@ -46,7 +38,7 @@ SLOTS_PER_DAY = 5
 
 RESULTS_DIR = os.environ.get("KLINIK_BENCH_DIR", "/tmp/klinik-bench")
 
-# The seeded identities this script impersonates. Created by `generate`.
+# Identities this script impersonates, created by `generate`.
 ADMIN_USER = "abbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb01"
 RECEPTION_USER = "abbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb02"
 THERAPIST_USER = "abbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb11"
@@ -185,8 +177,7 @@ def generate() -> None:
         from public.patients p
         where p.clinic_id = '{CLINIC}';
 
-        -- Most packages part paid, some settled, some untouched: the mix the
-        -- balance column has to cope with.
+        -- A mix of part-paid, settled and untouched packages for the balance column.
         insert into public.payments
           (clinic_id, patient_package_id, amount, method, paid_at)
         select '{CLINIC}'::uuid, pp.id, round(pp.price * 0.3, 2), 'card',
@@ -204,9 +195,8 @@ def generate() -> None:
         where pp.clinic_id = '{CLINIC}' and pp.id::text like '%2%';
     """)
 
-    # Appointments carry five triggers each, so this is the slow part. created_by
-    # is the therapist, which keeps appointments_notify from generating a
-    # notification per row — notifications are not what B2 is about.
+    # The slow part: five triggers per appointment. created_by is the therapist,
+    # so appointments_notify does not generate a notification per row.
     step(f"~{THERAPISTS * DAYS * SLOTS_PER_DAY} appointments", f"""
         insert into public.appointments
           (clinic_id, patient_id, therapist_id, room_id, starts_at, ends_at, status, created_by)
@@ -260,9 +250,7 @@ def step(label: str, sql: str) -> None:
     started = time.monotonic()
     sys.stdout.write(f"  {label} ... ")
     sys.stdout.flush()
-    # session_replication_role stays ON, so the audit and overtime triggers run
-    # exactly as they do in production: their rows are part of the shape being
-    # measured.
+    # Triggers stay on: audit and overtime rows are part of the measured shape.
     psql(sql)
     print(f"{time.monotonic() - started:.0f}s")
 
@@ -287,7 +275,7 @@ def counts() -> str:
 # measure
 # ---------------------------------------------------------------------------
 
-# What each role's screens actually ask for. The names match the report.
+# What each role's screens ask for.
 QUERIES = {
     "revenue summary (RPC)": "select * from public.get_revenue_summary(current_date - 365, current_date)",
     "monthly revenue (RPC)": "select * from public.get_monthly_revenue(12)",
@@ -308,7 +296,7 @@ QUERIES = {
     ),
 }
 
-# Row visibility per role. A rewrite must not change a single one of these.
+# Row visibility per role; a policy rewrite must not change any of these.
 VISIBILITY = [
     "patients", "appointments", "session_notes", "patient_packages",
     "payments", "patient_measurements", "overtime_records", "work_schedules",
@@ -339,8 +327,7 @@ def measure(label: str) -> None:
                                           "max_ms": round(samples[-1], 1)}
             print(f"  {role:<13} {name:<24} {median:8.0f} ms")
 
-        # The checksum: a stable digest of every id the role can read, plus the
-        # row count. Cheap to compare and impossible to pass by accident.
+        # Row count plus an md5 of every id the role can read.
         sums = {}
         for table in VISIBILITY:
             row = psql(as_role(user, f"""
@@ -404,10 +391,9 @@ def compare(before_label: str, after_label: str) -> int:
 # ---------------------------------------------------------------------------
 
 def cleanup(*, quiet: bool = False) -> None:
-    # Same shape as the concurrency script's teardown, and for the same two
-    # reasons: profiles are ON DELETE RESTRICT, and a clinic cannot be deleted
-    # while its audit trigger is live, because the trigger's own row references
-    # the clinic being removed.
+    # Same approach as the concurrency script's teardown: triggers and FK checks
+    # off (replica mode), every child table that references clinics deleted
+    # explicitly, then the clinic.
     psql(f"""
         begin;
         set local session_replication_role = replica;

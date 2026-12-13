@@ -14,11 +14,8 @@ type Props = {
 };
 
 /**
- * Sells a package to a patient (docs/02-MOBILE.md § 3.7).
- *
- * The definition's session count and price are copied onto the sale, so
- * changing a price later never rewrites what a patient already bought — the
- * schema stores both on `patient_packages` for exactly that reason.
+ * Sells a package. Session count and price are copied onto `patient_packages`,
+ * so a later price change does not rewrite past sales.
  */
 export function SellPackageSheet({ patientId, patientName, visible, onClose }: Props) {
   const { profile } = useSession();

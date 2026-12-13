@@ -13,7 +13,7 @@ import { formatDate, formatTime } from '@/lib/format';
 import { colors, radius, spacing, typography } from '@/lib/theme';
 import { useQuery } from '@tanstack/react-query';
 
-/** The four SOAP fields, with the prompts from docs/02-MOBILE.md § 3.8. */
+/** The four SOAP fields and their prompts. */
 const FIELDS = [
   {
     key: 'subjective',
@@ -156,7 +156,6 @@ export default function SessionNoteScreen() {
       <Screen>
         <ScreenHeader title={isFinal ? 'Seans notu' : 'Yeni seans notu'} variant="close" centered />
 
-        {/* Context card */}
         <Card tone="primary">
           <Text style={styles.patientName}>{patient.data.fullName}</Text>
           <Text style={styles.context}>

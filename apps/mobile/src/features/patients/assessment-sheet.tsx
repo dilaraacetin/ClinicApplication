@@ -24,8 +24,8 @@ function toFormState(assessment: Record<string, unknown> | null) {
 /** The initial assessment form — the "Değerlendirme" tab's edit mode. */
 export function AssessmentSheet({ patientId, patientName, open, assessment, onClose }: Props) {
   const updateAssessment = useUpdateAssessment(patientId);
-  // Keyed by `open` at the call site, so the form starts from the stored values
-  // each time it is opened rather than syncing them in an effect.
+  // Keyed by `open` at the call site, so each opening starts from the stored
+  // values without syncing them in an effect.
   const [values, setValues] = useState(() => toFormState(assessment));
 
   function close() {

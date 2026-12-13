@@ -14,9 +14,8 @@ type Props = {
 };
 
 /**
- * A final session note is a health record: it is never edited or deleted, a
- * correction is appended instead (docs/00-PROJE-GENEL.md § 6). This is the only
- * way to change what a saved note says.
+ * A final session note is a health record and is never edited or deleted;
+ * corrections are appended as amendments, through this sheet only.
  */
 export function AmendmentSheet({ patientId, target, onClose }: Props) {
   const { profile } = useSession();

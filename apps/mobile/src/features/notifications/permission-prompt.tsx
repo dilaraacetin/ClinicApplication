@@ -3,12 +3,8 @@ import { ConfirmDialog } from '@/components';
 import { hasBeenAsked, registerForPush, rememberAsked } from './push';
 
 /**
- * Asks for notification permission the first time the panel opens (docs/05 § 3).
- *
- * Deliberately not part of signing in: a permission dialog on top of a login
- * form is asked before the person has any idea what the app does with it. This
- * explains itself first, in Turkish, and only then hands over to the OS — where
- * a refusal is permanent and cannot be asked for again.
+ * Asks for notification permission the first time the dashboard opens, not at
+ * sign-in. It explains the request first, because an OS refusal is permanent.
  */
 export function NotificationPermissionPrompt() {
   const [visible, setVisible] = useState(false);
@@ -32,8 +28,7 @@ export function NotificationPermissionPrompt() {
   }
 
   async function decline() {
-    // Remembered either way, so the question is asked once and not on every
-    // launch. The notification centre keeps working regardless.
+    // Remembered either way, so it is asked only once.
     await rememberAsked();
     setVisible(false);
   }

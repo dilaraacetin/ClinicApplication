@@ -136,11 +136,8 @@ export default function PatientsScreen() {
           <PatientsEmptyState searching={search.length > 0} onCreate={() => setCreating(true)} />
         ) : (
           <Card style={styles.list}>
-            {/*
-              The chips, their counts and the sort describe only the patients
-              that were loaded. Saying so is the difference between a short
-              list and a misleading one — "Borçlu" is a worklist.
-            */}
+            {/* Chips, counts and sort cover only the loaded patients; say so,
+                since "Borçlu" is used as a worklist. */}
             {patients.data?.truncated ? (
               <Text style={styles.truncated}>
                 Hasta sayısı çok yüksek: liste ilk {visible.length} hastayı gösteriyor, filtre ve

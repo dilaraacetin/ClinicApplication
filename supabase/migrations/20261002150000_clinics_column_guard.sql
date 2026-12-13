@@ -1,25 +1,9 @@
--- Hold `clinics_update` to what a clinic admin actually has business changing.
+-- Restrict which clinic columns an admin may update. RLS cannot restrict
+-- columns, so `clinics_update` alone lets an admin rewrite anything, including
+-- the SMS allowance, which becomes a commercial limit once tied to a plan.
 --
--- The policy grants an admin UPDATE on their own clinic row, and RLS cannot
--- express a column restriction — its WITH CHECK only guards which row. So an
--- admin can currently rewrite any column, including `sms_daily_limit`, which
--- is the one thing standing between a bug and a four-figure SMS invoice.
---
--- Today that is a self-imposed circuit breaker and raising it only hurts the
--- clinic that raised it. The moment an allowance belongs to a subscription
--- plan it becomes a commercial limit, and a limit the limited party can edit
--- is not a limit. The guard goes in before those columns exist rather than
--- after.
-
--- ---------------------------------------------------------------------------
--- An ALLOWLIST, not a blocklist
---
--- `patients_restrict_therapist_columns` names the columns a therapist may not
--- touch, which means every column added since has been permitted by default —
--- a quiet way to widen access by writing a migration. This names the four a
--- clinic admin MAY change, so a `paid_until` added tomorrow is protected the
--- day it appears, with nobody having to remember.
--- ---------------------------------------------------------------------------
+-- An allowlist rather than a blocklist: a column added later is protected
+-- by default.
 create or replace function public.clinics_restrict_columns()
 returns trigger
 language plpgsql
@@ -29,8 +13,7 @@ as $$
 declare
   changed text[];
 begin
-  -- The service role is the billing side and the sender; both act on the
-  -- clinic rather than as it.
+  -- The service role (billing, sender) acts on the clinic, not as it.
   if current_setting('role', true) = 'service_role' then
     return new;
   end if;
@@ -39,7 +22,7 @@ begin
   into changed
   from jsonb_each(to_jsonb(new)) n
   where n.value is distinct from (to_jsonb(old) -> n.key)
-    -- The clinic's own description of itself, and nothing else.
+    -- Only the clinic's own descriptive fields.
     and n.key <> all (array['name', 'address', 'phone', 'timezone', 'updated_at']);
 
   if changed is not null then
@@ -60,16 +43,9 @@ create trigger clinics_restrict_columns_trigger
   for each row execute function public.clinics_restrict_columns();
 
 -- ---------------------------------------------------------------------------
--- The audit trail did not cover the clinic row
---
--- `audit_write` reads `new.clinic_id`, which every audited table has and
--- `clinics` does not — attaching it as it stood would have failed on the first
--- update with "record new has no field clinic_id".
---
--- Reading the column through jsonb instead of as a field makes the lookup
--- total: a missing key comes back null rather than raising, so the clinic's own
--- `id` can stand in. Every existing trigger keeps the behaviour it had, because
--- for those tables `clinic_id` is still found first.
+-- audit_write reads clinic_id through jsonb so it also works on `clinics`,
+-- which has no clinic_id column: a missing key yields null and `id` is used.
+-- Other audited tables still resolve clinic_id first.
 -- ---------------------------------------------------------------------------
 create or replace function public.audit_write()
 returns trigger
@@ -92,7 +68,7 @@ begin
   );
   row_id := (row_data ->> 'id')::uuid;
 
-  -- ONLY the names of the changed fields are kept; their values are never logged.
+  -- Only the names of changed fields are kept, never their values.
   if tg_op = 'UPDATE' then
     select array_agg(key)
     into changed
@@ -122,8 +98,7 @@ $$;
 comment on function public.audit_write() is
   'Records writes on the audited tables into audit_logs. Field values are not logged, only the names of the changed fields. The clinic is read from clinic_id, or from id for the clinics table itself.';
 
--- A clinic's own record is now audited like everything else. Renaming the
--- clinic, moving it, or changing an allowance all leave a trace.
+-- Changes to the clinic record are audited like other tables.
 create trigger clinics_audit
   after insert or update or delete on public.clinics
   for each row execute function public.audit_write();

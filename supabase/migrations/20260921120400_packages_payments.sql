@@ -1,8 +1,7 @@
 -- Package definitions, patient packages and payments.
 --
--- The balance is not stored in its own column; it is derived as
--- `price - sum(payments)` (docs/01-BACKEND.md § 2), so the payment records and
--- the balance can never drift apart.
+-- The balance is not stored; it is derived as `price - sum(payments)`, so the
+-- payment records and the balance can never drift apart.
 
 create table public.package_definitions (
   id uuid primary key default gen_random_uuid(),
@@ -85,8 +84,8 @@ select
     sum(pp.total_sessions - pp.used_sessions) filter (where pp.status = 'active'),
     0
   )::int as remaining_sessions,
-  -- Balance = total price of active packages - payments made against them.
-  -- A positive value means debt, rendered in the UI as `−₺1.200`.
+  -- Balance = price of non-cancelled packages - payments against them.
+  -- A positive value means debt.
   coalesce(sum(pp.price) filter (where pp.status <> 'cancelled'), 0)
     - coalesce(
         (

@@ -12,11 +12,7 @@ export type Clinic = {
   phone: string | null;
 };
 
-/**
- * The signed-in user's own clinic. Only the printed report needs it today — it
- * prints the name, address and phone as a letterhead — but the name used to be
- * hard-coded in the report builder, which quietly made the app single-clinic.
- */
+/** The signed-in user's clinic; the printed report uses it as the letterhead. */
 export function useClinic() {
   const { profile } = useSession();
   const clinicId = profile?.clinic_id;
@@ -24,8 +20,7 @@ export function useClinic() {
   return useQuery({
     queryKey: queryKeys.clinic,
     enabled: Boolean(clinicId),
-    // RLS already limits this to the caller's own clinic, and it changes about
-    // as often as the signage on the door.
+    // RLS limits this to the caller's clinic, and it almost never changes.
     staleTime: Infinity,
     queryFn: async (): Promise<Clinic> => {
       const { data, error } = await supabase
@@ -113,11 +108,7 @@ export function groupByFloor(rooms: Room[]): Floor[] {
   return [...floors.values()];
 }
 
-/**
- * Floor and room management (docs/02-MOBILE.md § 3.11). Only an admin may
- * write; RLS rejects everyone else, so the UI lock is a courtesy, not the
- * control.
- */
+/** Floor and room management. RLS restricts writes to admins; the UI lock is cosmetic. */
 export function useCreateFloor() {
   const queryClient = useQueryClient();
 

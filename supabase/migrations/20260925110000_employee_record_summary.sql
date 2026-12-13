@@ -1,15 +1,12 @@
--- What a retired employee's account still holds (docs/04 § 3.3, "Korunan kayıtlar").
---
--- Deactivating never deletes anything, and the screen that says so should be
--- able to prove it rather than assert it: it shows the counts. The figures come
--- from one function because they span four tables plus auth.users, which
--- PostgREST cannot reach.
+-- What a retired employee's account still holds, shown as counts on the
+-- employee screen. One function because the figures span several tables plus
+-- auth.users, which PostgREST cannot reach.
 create or replace function public.employee_record_summary(p_profile_id uuid)
 returns table (
   appointment_actions int,
   payment_records int,
   session_notes int,
-  -- The employment period: from the first sign-in to the day they left.
+  -- Employment period: from activation to deactivation.
   started_at timestamptz,
   ended_at timestamptz,
   last_sign_in_at timestamptz

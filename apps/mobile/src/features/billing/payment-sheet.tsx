@@ -32,16 +32,9 @@ export function PaymentSheet({ patientId, target, onClose }: Props) {
   const [method, setMethod] = useState<Payment['method']>('card');
 
   /*
-   * One key per opening of this sheet, which is one payment: close() runs on
-   * success, so the sheet is never reused for a second one without passing
-   * through here.
-   *
-   * Generating it here rather than inside the mutation is what makes it work.
-   * A retry re-runs the mutation, so a key created there would be a new one
-   * every time and would dedupe nothing. Keeping it in state also covers the
-   * case where the user taps save again after an error whose cause they cannot
-   * see: if the first attempt really did land, the second is refused instead
-   * of recording the payment twice.
+   * One idempotency key per opening of the sheet, i.e. per payment. It must not
+   * be created inside the mutation, which a retry re-runs. Keeping it in state
+   * also dedupes a manual re-tap of save after an ambiguous error.
    */
   const [idempotencyKey, setIdempotencyKey] = useState(() => Crypto.randomUUID());
 

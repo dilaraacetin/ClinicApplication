@@ -28,7 +28,7 @@ export default function RootLayout() {
                 <Stack.Screen name="(tabs)" />
                 <Stack.Screen name="(auth)/login" />
                 <Stack.Screen name="(auth)/kvkk" options={{ presentation: 'modal' }} />
-                {/* Where an invitation e-mail lands (docs/04 § 3.2). */}
+                {/* Where an invitation e-mail lands. */}
                 <Stack.Screen name="(auth)/set-password" />
                 <Stack.Screen name="day-summary" />
                 <Stack.Screen name="appointment/new" options={{ presentation: 'modal' }} />

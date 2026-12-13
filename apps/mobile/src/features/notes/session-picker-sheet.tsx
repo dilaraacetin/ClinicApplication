@@ -13,13 +13,8 @@ type Props = {
 };
 
 /**
- * Which session is the note for?
- *
- * The panel's "Seans notu" button used to jump straight to `current[0]`. With
- * several rooms running at once that is an arbitrary pick — and since the query
- * only ordered by start time, two taps could even land on different patients.
- * An admin sees the whole clinic, so this is the normal case for them, not an
- * edge case.
+ * Asks which running session a note is for when several are in progress, which
+ * is the normal case for an admin who sees the whole clinic.
  */
 export function SessionPickerSheet({ visible, onClose, sessions }: Props) {
   const router = useRouter();

@@ -1,10 +1,9 @@
--- RPCs that let a screen fetch its data in a single call (docs/01-BACKEND.md § 4).
+-- RPCs that let a screen fetch its data in a single call.
 --
--- These functions are `security invoker`: the caller's RLS policies still apply,
--- so an RPC never opens a side door.
+-- These functions are `security invoker`: the caller's RLS policies still apply.
 
 -- ---------------------------------------------------------------------------
--- Day summary (docs/02-MOBILE.md § 3.3)
+-- Day summary
 -- ---------------------------------------------------------------------------
 create or replace function public.get_day_summary(p_date date)
 returns table (
@@ -57,11 +56,10 @@ $$;
 grant execute on function public.get_day_summary(date) to authenticated;
 
 -- ---------------------------------------------------------------------------
--- Team & overtime screen (docs/02-MOBILE.md § 3.9)
+-- Team & overtime screen
 --
--- In one call: today's session count per therapist, live status, planned vs
--- actual minutes for the week and pending overtime — so mobile does not have to
--- fire four or five separate queries.
+-- Per therapist: today's sessions, live status, planned vs actual minutes for
+-- the week, and pending overtime.
 -- ---------------------------------------------------------------------------
 create or replace function public.get_team_overview(p_week_start date)
 returns table (
@@ -122,7 +120,7 @@ as $$
         and a.starts_at >= b.today_start and a.starts_at < b.today_end
         and a.status = 'cancelled'
     ),
-    -- Live status: the patient and room of the appointment currently in progress.
+    -- Live status: patient and room of the appointment in progress now.
     (
       select pt.full_name
       from public.appointments a
@@ -194,11 +192,10 @@ $$;
 grant execute on function public.get_team_overview(date) to authenticated;
 
 -- ---------------------------------------------------------------------------
--- Recurring appointment generation (docs/01-BACKEND.md § 4)
+-- Recurring appointment generation
 --
--- For a series such as "every Tue/Thu at 10:00", conflicting slots are skipped
--- and reported in the result row; one conflict does not fail the whole series.
--- The generated appointments are linked by a shared recurrence_group_id.
+-- Conflicting slots are skipped and reported in the result row; one conflict
+-- does not fail the whole series. Appointments share a recurrence_group_id.
 -- ---------------------------------------------------------------------------
 create or replace function public.create_appointment_series(
   p_patient_id uuid,
@@ -246,7 +243,7 @@ begin
     raise exception 'No active session.';
   end if;
 
-  -- Guard: with a weekday selection, never look more than 2 years ahead.
+  -- Guard: with a weekday selection, never look more than ~2 years ahead.
   while made < p_occurrences and guard < 800 loop
     guard := guard + 1;
 
@@ -274,7 +271,7 @@ begin
         reason := null;
       exception
         when exclusion_violation then
-          -- The room or therapist is busy at that time; skip the slot, keep the series going.
+          -- Room or therapist busy: skip the slot, keep the series going.
           appointment_id := null;
           starts_at := slot_start;
           created := false;

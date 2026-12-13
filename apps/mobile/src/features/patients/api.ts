@@ -59,9 +59,8 @@ const PATIENT_SELECT = `
 `;
 
 /**
- * `2026-0184` — the registration year plus the clinic-issued number. The
- * database has the same function, but the number is printed beside data the
- * client already holds, so it is composed here rather than asked for again.
+ * `2026-0184` — registration year plus the clinic-issued number. Mirrors the
+ * database function so the client does not need another round trip.
  */
 function displayPatientNo(row: Pick<PatientRow, 'created_at' | 'patient_number'>): string {
   return `${new Date(row.created_at).getFullYear()}-${String(row.patient_number).padStart(4, '0')}`;
@@ -69,12 +68,7 @@ function displayPatientNo(row: Pick<PatientRow, 'created_at' | 'patient_number'>
 
 /**
  * Balances live in a view, which PostgREST cannot embed through a foreign key,
- * so they are fetched alongside and merged by patient id.
- *
- * Chunked, because the id list travels in the URL: a single request carrying
- * every patient of a clinic with more than about 207 of them came back
- * `414 URI Too Long`, and this screen showed its error state rather than a
- * shorter list. See selectByIds.
+ * so they are fetched separately (chunked, see selectByIds) and merged by id.
  */
 async function fetchBalances(patientIds: string[]): Promise<Map<string, BalanceRow>> {
   const rows = await selectByIds<BalanceRow>(patientIds, (chunk) =>
@@ -87,25 +81,15 @@ async function fetchBalances(patientIds: string[]): Promise<Map<string, BalanceR
   return new Map(rows.map((row) => [row.patient_id!, row]));
 }
 
-/**
- * PostgREST will not return more rows than this in one response, whatever the
- * query asks for — `max_rows = 1000` in supabase/config.toml. Keep the two in
- * step; the screen uses this to tell the user when it is showing a prefix of
- * the clinic rather than the whole of it.
- */
+/** PostgREST's per-response cap; keep in step with `max_rows` in supabase/config.toml. */
 const POSTGREST_MAX_ROWS = 1000;
 
 export type PatientList = {
   patients: PatientListItem[];
   /**
-   * The clinic has more patients than one response can carry, so the filter
-   * chips, their counts and the sort all describe the first
-   * POSTGREST_MAX_ROWS patients by name and not the clinic.
-   *
-   * This matters more than it looks. "Borçlu" is the list somebody works
-   * through to chase unpaid balances, so a quietly short one is worse than an
-   * error: it looks finished. Searching still reaches every patient, because
-   * the search runs in the database.
+   * More patients than one response can carry: filter chips, counts and sort
+   * cover only the first POSTGREST_MAX_ROWS by name, and the screen must say so
+   * (a silently short "Borçlu" list looks complete). Search still covers all.
    */
   truncated: boolean;
 };
@@ -122,7 +106,7 @@ export function usePatients(search: string) {
         .eq('is_active', true)
         .order('full_name');
 
-      // Server-side search across name, phone and diagnosis (docs/02-MOBILE.md § 3.6).
+      // Server-side search across name, phone and diagnosis.
       if (term.length > 0) {
         const pattern = `%${term}%`;
         query = query.or(
@@ -137,9 +121,8 @@ export function usePatients(search: string) {
       const balances = await fetchBalances(rows.map((row) => row.id));
 
       return {
-        // Exactly max_rows back means the server stopped early. A clinic with
-        // exactly that many patients reads as truncated too, and the sentence
-        // it produces — "the first 1000 are shown" — is still true.
+        // Exactly max_rows back means the server may have stopped early; the
+        // "first 1000 shown" notice stays true either way.
         truncated: rows.length >= POSTGREST_MAX_ROWS,
         patients: rows.map((row) => {
           const balance = balances.get(row.id);
@@ -197,9 +180,8 @@ export function usePatient(id: string) {
 }
 
 /**
- * Records that this user opened the patient's record (KVKK read audit —
- * docs/00-PROJE-GENEL.md § 7.2). Failure must never block the screen, so the
- * error is swallowed; the write itself is enforced server-side.
+ * Logs that this user opened the patient's record (KVKK read audit). Failure
+ * must never block the screen, so the error is swallowed.
  */
 export function useLogPatientAccess(patientId: string) {
   return useQuery({
@@ -217,11 +199,8 @@ export function useLogPatientAccess(patientId: string) {
 }
 
 /**
- * Records "please do not text me".
- *
- * Not a clinical field, so the column-restriction trigger leaves it open to
- * every role that can edit a patient — deliberately: the person who hears the
- * request is as likely to be the therapist mid-session as the receptionist.
+ * Records "please do not text me". Not a clinical field, so any role that can
+ * edit a patient may set it; the therapist is as likely to hear the request.
  */
 export function useSetSmsOptOut(patientId: string) {
   const queryClient = useQueryClient();
@@ -283,19 +262,16 @@ export function useCreatePatient() {
   });
 }
 
-/** The therapists a receptionist or admin can assign work to. */
 /**
- * The Assessment tab is view/edit (docs/02-MOBILE.md § 3.7). Only the clinical
- * columns are touched here, which is also all a therapist is allowed to change
- * (see the patients_restrict_therapist_columns trigger).
+ * Touches only the clinical columns, which is all a therapist may change (see
+ * the patients_restrict_therapist_columns trigger).
  */
 export function useUpdateAssessment(patientId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (assessment: Record<string, string>) => {
-      // Blank fields are dropped rather than stored as empty strings, so an
-      // untouched form does not litter the record with keys.
+      // Blank fields are dropped rather than stored as empty strings.
       const cleaned = Object.fromEntries(
         Object.entries(assessment)
           .map(([key, value]): [string, string] => [key, value.trim()])
@@ -314,6 +290,7 @@ export function useUpdateAssessment(patientId: string) {
   });
 }
 
+/** The therapists a receptionist or admin can assign work to. */
 export function useTherapists() {
   return useQuery({
     queryKey: ['therapists'],

@@ -1,10 +1,8 @@
--- Reports for the clinic owner (docs/02-MOBILE.md § 3.2 lists the tile; the
--- content is not specified anywhere, so this answers the questions an owner
--- asks first: what came in, what is still owed, what was sold, what was done).
+-- Reports for the clinic owner: what came in, what is still owed, what was
+-- sold, what was done.
 --
--- Admin only. Both functions are `security invoker`, so RLS applies: a
--- therapist calling them sees only their own rows, which is why the screen is
--- also gated on the admin role.
+-- Admin only. Both functions are `security invoker`, so RLS applies and a
+-- therapist would see only their own rows; the screen is gated on the admin role.
 
 create or replace function public.get_revenue_summary(p_from date, p_to date)
 returns table (

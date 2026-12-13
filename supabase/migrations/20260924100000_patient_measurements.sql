@@ -1,7 +1,5 @@
--- Patient measurements (docs/03-TIMELINE-PDF.md § 2).
---
--- Weight, height and a pain score are health data like any other clinical
--- field: the same RLS, the same audit trail, the same at-rest protection.
+-- Patient measurements: health data with the same RLS and audit trail as any
+-- other clinical field.
 
 create table public.patient_measurements (
   id uuid primary key default gen_random_uuid(),
@@ -9,8 +7,7 @@ create table public.patient_measurements (
   patient_id uuid not null references public.patients (id) on delete cascade,
   recorded_by uuid references public.profiles (id) on delete set null,
   measured_at timestamptz not null default now(),
-  -- Deliberately a check rather than an enum: a clinic adding "circumference"
-  -- later should be a migration, not a type rebuild.
+  -- A check rather than an enum, so adding a kind is a simple migration.
   kind text not null check (kind in ('weight', 'height', 'pain_score')),
   value numeric(6, 2) not null,
   unit text not null check (unit in ('kg', 'cm', '0-10')),
@@ -27,8 +24,7 @@ create trigger patient_measurements_set_updated_at
   before update on public.patient_measurements
   for each row execute function public.set_updated_at();
 
--- The unit has to match the kind, or a chart would plot kilograms against
--- centimetres without noticing.
+-- The unit must match the kind, so charts never mix units.
 create or replace function public.patient_measurements_check_unit()
 returns trigger
 language plpgsql
@@ -57,7 +53,7 @@ create trigger patient_measurements_check_unit_trigger
   before insert or update of kind, unit, value on public.patient_measurements
   for each row execute function public.patient_measurements_check_unit();
 
--- Measurements are patient data, so every write is audited like the rest.
+-- Measurements are patient data, so every write is audited.
 create trigger patient_measurements_audit
   after insert or update or delete on public.patient_measurements
   for each row execute function public.audit_write();

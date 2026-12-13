@@ -1,7 +1,7 @@
 # Migrations
 
 Ordered SQL migration files. The schema, RLS policies and triggers are defined
-here (design: `docs/01-BACKEND.md`).
+here.
 
 | File                                            | Contents                                                                                    |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------- |

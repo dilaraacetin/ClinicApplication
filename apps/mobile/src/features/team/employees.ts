@@ -1,13 +1,8 @@
 /**
- * Team management — inviting a colleague, and retiring one (docs/04).
- *
- * Both writes go through edge functions rather than PostgREST, because both
- * need the service role: one creates an auth user and sends an invitation,
- * the other bans a sign-in. Neither key nor capability belongs on a device, so
- * the client's job here is to collect the form and report the answer.
- *
- * Reads are ordinary queries — RLS already limits `profiles` to the caller's
- * own clinic.
+ * Team management: inviting and retiring colleagues. Both writes go through edge
+ * functions because they need the service role (creating an auth user, banning
+ * a sign-in), which never belongs on a device. Reads are ordinary queries; RLS
+ * limits `profiles` to the caller's clinic.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FunctionsHttpError } from '@supabase/supabase-js';
@@ -42,10 +37,8 @@ export type NewEmployee = {
 };
 
 /**
- * An edge function reports a refusal as a non-2xx response, which the client
- * surfaces as a FunctionsHttpError with the body unread. The Turkish message
- * the function wrote is the useful part, so it is dug out here rather than
- * replaced with a generic one.
+ * A non-2xx edge function response arrives as a FunctionsHttpError with the
+ * body unread; the Turkish message in that body is surfaced to the user.
  */
 async function invoke<T>(name: string, body: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke<T>(name, { body });
@@ -116,8 +109,7 @@ export function useInviteEmployee() {
         role: input.role,
         title: input.title,
         employment_type: input.employmentType,
-        // A receptionist or admin has no therapy schedule; the server ignores
-        // one rather than treating it as an error.
+        // Ignored by the server for roles without a therapy schedule.
         schedule: input.schedule.map((row) => ({
           weekday: row.weekday,
           starts_at: row.startsAt,
@@ -129,10 +121,8 @@ export function useInviteEmployee() {
 }
 
 /**
- * Sends the invitation again for someone who never accepted the first one.
- *
- * Only the profile is sent: the address lives in the auth system, and the
- * server refuses the call outright if that invitation is no longer open.
+ * Re-sends an unaccepted invitation. Only the profile id is sent: the address
+ * lives in auth, and the server refuses if the invitation is no longer open.
  */
 export function useResendInvite() {
   const queryClient = useQueryClient();
@@ -145,9 +135,8 @@ export function useResendInvite() {
 }
 
 /**
- * Addresses for the team list. `profiles` does not store them — auth.users
- * owns the address and two copies would drift — so an admin-only function
- * reads them back.
+ * Email addresses for the team list, read via an admin-only function: auth.users
+ * owns them and `profiles` keeps no copy that could drift.
  */
 export function useEmployeeEmails() {
   return useQuery({
@@ -184,12 +173,7 @@ function invalidateTeam(queryClient: ReturnType<typeof useQueryClient>) {
   };
 }
 
-/**
- * What a retired account still holds (docs/04 § 3.3).
- *
- * The screen tells the manager that nothing was deleted; these are the numbers
- * that back the claim up.
- */
+/** What a retired account still holds; shown to confirm that nothing was deleted. */
 export type RecordSummary = {
   appointmentActions: number;
   paymentRecords: number;
@@ -225,11 +209,8 @@ export function useEmployeeRecordSummary(profileId: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Reassigning the work a retiring therapist leaves behind
-//
-// Deactivating does not cancel anything: those patients still have an
-// appointment, and cancelling them silently would be the app deciding
-// something the clinic has to decide.
+// Reassigning a retiring therapist's future appointments. Deactivation cancels
+// nothing; what happens to those appointments is the clinic's decision.
 // ---------------------------------------------------------------------------
 
 export type FutureAppointment = {
@@ -280,8 +261,7 @@ export function useReassignAppointment(therapistId: string) {
         .select('id');
 
       if (error) {
-        // The exclusion constraint speaks in Postgres; the manager needs to
-        // hear which of the two problems it is.
+        // 23P01: the exclusion constraint found an overlapping session.
         throw new Error(
           error.code === '23P01'
             ? 'Seçilen terapistin o saatte başka bir seansı var.'

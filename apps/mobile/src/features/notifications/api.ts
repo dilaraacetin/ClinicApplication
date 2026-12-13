@@ -1,10 +1,7 @@
 /**
- * The in-app notification centre (docs/05 § 3).
- *
- * Everything with detail in it is read from here — our own server, over RLS,
- * which returns only the caller's own rows. The push that woke the app carries
- * nothing but a generic sentence and a route; this is where the app finds out
- * what actually happened.
+ * The in-app notification centre. Pushes carry only a generic sentence and a
+ * route; the details are read here, over RLS, which returns only the caller's
+ * own rows.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSession } from '@/features/auth/session';
@@ -79,8 +76,7 @@ export function useUnreadCount() {
       if (error) throw error;
       return data ?? 0;
     },
-    // The panel is the first thing opened in the morning; a stale badge there
-    // is worse than an extra request.
+    // A stale badge on the dashboard is worse than an extra request.
     staleTime: 30 * 1000,
   });
 }
@@ -120,20 +116,14 @@ function invalidate(queryClient: ReturnType<typeof useQueryClient>) {
 }
 
 // ---------------------------------------------------------------------------
-// Preferences (docs/05 § 3)
-//
-// A missing row means "on", so the screen renders the catalogue and overlays
-// whatever the person has switched off.
+// Preferences. A missing row means "on": the screen renders the catalogue and
+// overlays whatever the person has switched off.
 // ---------------------------------------------------------------------------
 
 /**
- * The whole catalogue, unfiltered.
- *
- * It used to drop the admin-only types here, using the role from the session —
- * and with `staleTime: Infinity` the query ran before the profile had loaded,
- * cached a therapist-only list, and never corrected itself. The catalogue is
- * the same for everyone; who sees which group is a rendering decision, made
- * where the role is read at render time.
+ * The whole catalogue, unfiltered. Filtering by role belongs at render time:
+ * with `staleTime: Infinity`, a role read here before the profile loads would
+ * be cached for good.
  */
 export function useNotificationTypes() {
   return useQuery({

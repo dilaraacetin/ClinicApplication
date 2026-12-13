@@ -1,9 +1,5 @@
--- A fourth measurement kind: lumbar flexion in degrees.
---
--- The report in the design carries a "LOMBER FLEKSİYON" column alongside
--- weight, height and pain. § 2 of the spec calls the kind list extensible, and
--- this is what extending it looks like: widen both checks, teach the unit
--- trigger the new pairing.
+-- A fourth measurement kind: lumbar flexion in degrees. Widens both checks and
+-- teaches the unit trigger the new pairing.
 
 alter table public.patient_measurements drop constraint patient_measurements_kind_check;
 alter table public.patient_measurements
@@ -32,8 +28,7 @@ begin
     raise exception 'Ağrı skoru 0 ile 10 arasında olmalı.';
   end if;
 
-  -- A spine does not bend past a right angle plus a bit; a typo like 550 is
-  -- worth catching at the door.
+  -- Physiological upper bound; catches typos such as 550.
   if new.kind = 'lumbar_flexion' and (new.value < 0 or new.value > 120) then
     raise exception 'Lomber fleksiyon 0 ile 120 derece arasında olmalı.';
   end if;

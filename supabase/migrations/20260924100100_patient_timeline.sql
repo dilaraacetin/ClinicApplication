@@ -1,11 +1,9 @@
--- Patient timeline and export audit (docs/03-TIMELINE-PDF.md § 2).
+-- Patient timeline and export audit.
 --
--- One call returns the patient's whole clinical history in date order, so the
--- screen does not stitch six queries together and get the ordering subtly
--- wrong. Events are heterogeneous, so each carries a `payload` shaped for its
--- own type rather than a wide table of mostly-null columns.
+-- One call returns the patient's whole clinical history in date order. Events
+-- are heterogeneous, so each carries a `payload` shaped for its own type.
 
--- A PDF leaving the device is its own kind of access and deserves its own verb.
+-- A PDF export is its own kind of access and gets its own action.
 alter table public.audit_logs drop constraint audit_logs_action_check;
 alter table public.audit_logs
   add constraint audit_logs_action_check
@@ -22,8 +20,7 @@ language sql
 stable
 set search_path = public, extensions
 as $$
-  -- Every branch filters on the patient the caller can actually open; RLS on
-  -- the underlying tables does the enforcing, this just keeps it explicit.
+  -- RLS on the underlying tables limits every branch to what the caller can open.
   with accessible as (
     select p.id, p.clinic_id, p.created_at, p.initial_assessment, p.updated_at
     from public.patients p
@@ -82,8 +79,7 @@ as $$
       'session_number', n.session_number,
       'therapist_name', pr.full_name,
       'room_label', rl.label,
-      -- The card shows an opening line, not the note; the full text is one tap
-      -- away and goes through the same audited screen.
+      -- An excerpt only; the full note is opened through the audited screen.
       'subjective', left(coalesce(n.subjective, ''), 80),
       'plan', left(coalesce(n.plan, ''), 80),
       'is_substitute', n.is_substitute,
@@ -95,8 +91,7 @@ as $$
   left join public.room_labels rl on rl.room_id = a2.room_id
 
   union all
-  -- Same-day measurements are one event; three readings taken at the desk
-  -- should not push the rest of the history off the screen.
+  -- Same-day measurements are grouped into one event.
   select
     'measurement',
     min(m.measured_at),
@@ -166,11 +161,8 @@ $$;
 
 grant execute on function public.log_patient_timeline_view(uuid) to authenticated;
 
-/**
- * Called BEFORE a PDF is produced. If this fails, nothing is generated — an
- * unlogged export of a patient's whole history is exactly what the audit trail
- * exists to prevent.
- */
+-- Called before a PDF is produced; if it fails, nothing is generated, so no
+-- export goes unlogged.
 create or replace function public.log_patient_export(
   p_patient_id uuid,
   p_include_financials boolean
@@ -193,7 +185,7 @@ begin
     raise exception 'Oturum bulunamadı.';
   end if;
 
-  -- Reception does not export patient histories (docs/03 § 4).
+  -- Reception does not export patient histories.
   if actor_role not in ('admin', 'therapist') then
     raise exception 'Bu rol hasta raporu dışa aktaramaz.';
   end if;

@@ -1,22 +1,16 @@
 -- Patient number and gender, and a report number for exports.
 --
 -- The printed report identifies the patient by a clinic-issued number
--- ("2026-0184") and states their gender, and each export carries its own
--- number ("2026-0184-R07"). None of that existed in the schema.
+-- ("2026-0184") and each export carries its own number ("2026-0184-R07").
 
 alter table public.patients
   add column gender text check (gender in ('female', 'male', 'other')),
-  -- Sequential within the clinic, not globally: two clinics both start at 1.
-  --
-  -- The trigger below assigns it, but the column still carries a default: a
-  -- NOT NULL column without one is generated as a *required* field in the
-  -- client's insert types, and no caller should have to pass a number the
-  -- database owns. 0 is the "please assign one" placeholder and the check
-  -- constraint further down guarantees it never survives the insert.
+  -- Sequential per clinic. Assigned by the trigger below; the default keeps it
+  -- optional in the generated insert types. 0 means "assign one", and the check
+  -- constraint below guarantees it never survives the insert.
   add column patient_number int not null default 0;
 
--- Assigned by the database rather than the client, so two receptionists
--- registering at once cannot land on the same number.
+-- Assigned by the database so concurrent registrations cannot get the same number.
 create or replace function public.patients_assign_number()
 returns trigger
 language plpgsql
@@ -24,8 +18,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  -- A caller may pin a number (the backfill below does); 0 and null both mean
-  -- "assign the next one".
+  -- A caller may pin a number; 0 and null both mean "assign the next one".
   if new.patient_number is not null and new.patient_number <> 0 then
     return new;
   end if;
@@ -78,12 +71,11 @@ $$;
 grant execute on function public.patient_display_no(uuid) to authenticated;
 
 -- ---------------------------------------------------------------------------
--- The export audit now hands back the report's own number.
+-- The export audit returns the report's own number.
 --
--- The count comes from audit_logs, which only an admin can read directly — so
--- the function returns it rather than leaving the client to count.
+-- The count comes from audit_logs, which only an admin can read, so the
+-- function computes it. The return type changes, so the old one is dropped.
 -- ---------------------------------------------------------------------------
--- The return type changes, so the old signature has to go first.
 drop function if exists public.log_patient_export(uuid, boolean);
 
 create function public.log_patient_export(
@@ -109,7 +101,7 @@ begin
     raise exception 'Oturum bulunamadı.';
   end if;
 
-  -- Reception does not export patient histories (docs/03 § 4).
+  -- Reception does not export patient histories.
   if actor_role not in ('admin', 'therapist') then
     raise exception 'Bu rol hasta raporu dışa aktaramaz.';
   end if;
@@ -140,8 +132,7 @@ grant execute on function public.log_patient_export(uuid, boolean) to authentica
 -- ---------------------------------------------------------------------------
 -- Clinic contact details for the report letterhead.
 --
--- The printed header carries the clinic's address and phone under its name.
--- Both are optional: a clinic that has not filled them in prints the name only.
+-- Both optional; without them the header shows the name only.
 -- ---------------------------------------------------------------------------
 alter table public.clinics
   add column address text,

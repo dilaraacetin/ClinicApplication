@@ -1,22 +1,9 @@
--- Model B: a clinic may use its own SMS account (docs/01-BACKEND.md § 6).
+-- Model B: a clinic may send through its own SMS account instead of the
+-- central one (Model A, the default).
 --
--- The default stays Model A — one central account, the cost inside the
--- subscription. A clinic that would rather bill its own Netgsm account enters
--- its credentials in Settings, and from then on its reminders go out through
--- them.
---
--- THE PASSWORD IS THE WHOLE PROBLEM HERE.
---
--- It is a credential belonging to someone else, and this application has no
--- business being able to show it to anyone — including the admin who typed it,
--- including a developer reading the table. So:
---
---   * it is stored in Vault, encrypted, never in a column of our own;
---   * the table keeps the secret's id, which is useless without the key;
---   * the only function that decrypts it is granted to the service role, which
---     is the sender and never the app;
---   * what the admin's screen can read back is "configured, as this username,
---     with this sender title" — never the secret.
+-- The provider password must not be readable by anyone, including the admin
+-- who entered it: it is stored encrypted in Vault, the table keeps only the
+-- secret id, and the one decrypting function is granted to the service role.
 
 create table public.clinic_sms_settings (
   clinic_id uuid primary key references public.clinics (id) on delete cascade,
@@ -24,8 +11,7 @@ create table public.clinic_sms_settings (
   username text not null,
   -- The registered sender title; providers cap this at 11 characters.
   sender text not null,
-  -- A Vault secret id. The password itself is not in this table and cannot be
-  -- reconstructed from it.
+  -- Vault secret id; the password itself is not stored here.
   password_secret_id uuid not null,
   updated_at timestamptz not null default now(),
   updated_by uuid references public.profiles (id) on delete set null
@@ -33,17 +19,10 @@ create table public.clinic_sms_settings (
 
 alter table public.clinic_sms_settings enable row level security;
 
--- Deliberately no policy at all.
---
--- Even a SELECT would hand out the username and the secret id, and there is no
--- reason for a client to read this table directly when `clinic_sms_status()`
--- answers the only question a screen has. Writes go through
--- `set_clinic_sms_credentials`, which is where the Vault call lives.
+-- No policy: even SELECT would expose the username and secret id. Screens use
+-- `clinic_sms_status()`; writes go through `set_clinic_sms_credentials`.
 revoke all on public.clinic_sms_settings from anon, authenticated;
 
--- ---------------------------------------------------------------------------
--- Storing them
--- ---------------------------------------------------------------------------
 create or replace function public.set_clinic_sms_credentials(
   p_provider text,
   p_username text,
@@ -79,22 +58,14 @@ begin
 
   secret_name := 'clinic_sms_password:' || actor_clinic::text;
 
-  /*
-   * Resolved by NAME, not by the id in our own table.
-   *
-   * The two can fall out of step — a row deleted by hand, a half-finished
-   * migration — and keying off the table meant trying to create a secret that
-   * already existed, which fails on the unique name and leaves the clinic
-   * permanently unable to save credentials. The Vault entry is the source of
-   * truth for its own existence.
-   */
+  -- Look the secret up by name, not by the id in clinic_sms_settings: if the
+  -- two drift apart, creating a secret whose name exists fails permanently.
   select v.id into existing from vault.secrets v where v.name = secret_name;
 
   if existing is null then
     existing := vault.create_secret(p_password, secret_name, 'Klinik SMS sağlayıcı şifresi');
   else
-    -- Replacing rather than adding, so an old password cannot linger in Vault
-    -- after the clinic has rotated it.
+    -- Update in place so a rotated password does not linger in Vault.
     perform vault.update_secret(existing, p_password, secret_name,
                                 'Klinik SMS sağlayıcı şifresi');
   end if;
@@ -144,11 +115,7 @@ $$;
 grant execute on function public.clear_clinic_sms_credentials() to authenticated;
 
 -- ---------------------------------------------------------------------------
--- What a screen may know
---
--- Everything except the password. An admin can see that an account is set, as
--- whom, and under which sender title — enough to recognise a mistake, and not
--- enough to walk away with the credential.
+-- What the admin's screen may read: everything except the password.
 -- ---------------------------------------------------------------------------
 create or replace function public.clinic_sms_status()
 returns table (configured boolean, provider text, username text, sender text, updated_at timestamptz)
@@ -172,11 +139,8 @@ $$;
 grant execute on function public.clinic_sms_status() to authenticated;
 
 -- ---------------------------------------------------------------------------
--- What the sender may know
---
--- The only place the password is decrypted, and the service role is the only
--- caller. A clinic with no row here gets nothing back, and the sender falls
--- through to the central account — which is Model A.
+-- The only place the password is decrypted; service role only. A clinic with
+-- no row gets nothing back and the sender uses the central account.
 -- ---------------------------------------------------------------------------
 create or replace function public.clinic_sms_config(p_clinic uuid)
 returns table (provider text, username text, password text, sender text)

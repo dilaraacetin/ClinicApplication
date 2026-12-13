@@ -1,10 +1,6 @@
 -- ===========================================================================
--- Business rule tests (pgTAP) — triggers and RPCs
---
--- Run with:  supabase test db
---
--- Coverage: package decrement, appointment completion, overtime generation,
--- read auditing and recurring appointment series.
+-- Business rule tests (pgTAP): package decrement, appointment completion,
+-- overtime generation, read auditing, recurring series, payments.
 -- ===========================================================================
 
 begin;
@@ -84,9 +80,8 @@ select throws_ok(
 -- cancelled, one is created by hand and its note finalised.
 -- ---------------------------------------------------------------------------
 
--- The result must hold even when the test runs at the weekend, so Zeynep
--- Arslan's schedule for today is pinned to end at 19:00.
--- (The whole file closes with a rollback; the seed data is never changed.)
+-- Pin Zeynep Arslan's schedule for today to end at 19:00 so the result holds
+-- on weekends too.
 insert into public.work_schedules (clinic_id, therapist_id, weekday, starts_at, ends_at)
 values ('c1111111-1111-1111-1111-111111111111',
         'b0000000-0000-0000-0000-000000000003',
@@ -210,10 +205,9 @@ select is(
 -- K1·S1 holds one session by default, so the 09:00 slot is full. Raising the
 -- capacity to 2 must open a second seat — and only a second one.
 --
--- The times below are anchored to the clinic's timezone, exactly as the seed
--- writes them. A bare `current_date + time '09:00'` is read in the session's
--- timezone (UTC in the test container), which lands three hours away from the
--- seeded 09:00 appointment and silently overlaps nothing.
+-- Times are anchored to the clinic's timezone as in the seed. A bare
+-- `current_date + time '09:00'` is read in the session's timezone (UTC in the
+-- test container) and would overlap nothing.
 -- ---------------------------------------------------------------------------
 reset role;
 
@@ -250,10 +244,8 @@ select throws_ok(
 -- ---------------------------------------------------------------------------
 -- 6b) A therapist is capacity 1, whatever the room holds
 --
--- The room rule counts seats; the therapist rule does not, and must not. The
--- dashboard relies on this: a therapist only ever sees their own appointments,
--- so "the session in progress" is unambiguous for them and the app can jump
--- straight to it instead of asking which one.
+-- The room rule counts seats; the therapist rule does not. The dashboard relies
+-- on "the session in progress" being unambiguous for a therapist.
 -- ---------------------------------------------------------------------------
 select lives_ok(
   $$ insert into public.appointments
@@ -284,9 +276,8 @@ select throws_ok(
 -- ---------------------------------------------------------------------------
 -- 7) Overtime survives a session that runs past midnight
 --
--- Comparing clock times made an end of 00:30 look like it came BEFORE an 18:00
--- schedule end, so the record was silently dropped. The shift is anchored on
--- the session start instead.
+-- Comparing clock times alone would put 00:30 before an 18:00 schedule end;
+-- the shift is anchored on the session start instead.
 -- ---------------------------------------------------------------------------
 delete from public.work_schedules
 where therapist_id = 'b0000000-0000-0000-0000-000000000003'
@@ -323,12 +314,9 @@ select is(
 );
 
 -- ---------------------------------------------------------------------------
--- 8) A payment cannot exceed the package it pays for (finding B7b)
+-- 8) A payment cannot exceed the package it pays for
 --
--- Package …10 costs 12.000 TL and has 6.000 TL paid against it. Before the
--- guard, the amount was validated as "a finite number greater than zero" and
--- nothing else, so a mistyped 999999 went straight in and the patient's
--- balance went deeply negative.
+-- Package …10 costs 12.000 TL and has 6.000 TL paid against it.
 -- ---------------------------------------------------------------------------
 select is(
   (select coalesce(sum(amount), 0) from public.payments
@@ -369,14 +357,11 @@ select throws_ok(
 );
 
 -- ---------------------------------------------------------------------------
--- 8b) The same payment written twice (finding B7a)
+-- 8b) The same payment written twice
 --
--- Not a double tap — the button disables itself while the write is in flight.
--- This is the mobile client's `mutations: { retry: 1 }`: the INSERT lands, the
--- response is lost on the clinic's wifi, and the retry sends the identical
--- write again. The key is generated when the payment form opens, so the retry
--- carries the same one and collides here instead of recording the payment
--- twice.
+-- Models the client's `mutations: { retry: 1 }` after a lost response. The key
+-- is generated when the payment form opens, so the retry carries the same key
+-- and collides instead of recording the payment twice.
 -- ---------------------------------------------------------------------------
 select lives_ok(
   $$ insert into public.payments
@@ -400,8 +385,7 @@ select throws_ok(
   'The retry of that payment is rejected rather than recorded again'
 );
 
--- The index is partial, so rows without a key — anything written before the
--- column existed — do not collide with each other.
+-- The index is partial, so rows without a key do not collide.
 select lives_ok(
   $$ insert into public.payments
        (clinic_id, patient_package_id, amount, method, received_by)
@@ -415,12 +399,7 @@ select lives_ok(
 );
 
 -- ---------------------------------------------------------------------------
--- 9) A cancelled appointment must not cost the patient a session (finding B8)
---
--- Finalising a note used to skip the appointment update for a cancelled
--- appointment — politely, with a comment saying so — and decrement the
--- package anyway. The patient lost a paid session for a visit that never
--- happened, every time.
+-- 9) A cancelled appointment must not cost the patient a session
 --
 -- Appointment …12 is planned, and its patient's package …12 has 1 of 10 used.
 -- ---------------------------------------------------------------------------
@@ -430,8 +409,7 @@ select lives_ok(
   'A planned appointment can still be cancelled'
 );
 
--- The rule is about finalising, not about writing. A therapist who was part
--- way through a note keeps it.
+-- The rule blocks finalising, not writing: a draft is kept.
 select lives_ok(
   $$ insert into public.session_notes
        (clinic_id, appointment_id, patient_id, author_id, subjective, status)
@@ -475,9 +453,8 @@ select is(
   'Finalising completes the appointment, as before'
 );
 
--- `completed` is only ever written by that trigger, so it means a signed
--- clinical note exists. Undoing the appointment without undoing the note
--- would leave the package one session short.
+-- `completed` is only written by that trigger, so it means a signed note
+-- exists; cancelling would leave the package one session short.
 select throws_ok(
   $$ update public.appointments set status = 'cancelled'
      where id = '33330000-0000-0000-0000-000000000013' $$,
@@ -487,10 +464,9 @@ select throws_ok(
 );
 
 -- ---------------------------------------------------------------------------
--- 10) The monthly chart's range is bounded (finding B13-d)
+-- 10) The monthly chart's range is bounded
 --
--- p_months went straight into date arithmetic, so a large value walked off the
--- end of the calendar: 100000 raised `22008 timestamp out of range`.
+-- Unclamped, p_months = 100000 raises `22008 timestamp out of range`.
 -- ---------------------------------------------------------------------------
 reset role;
 set local role authenticated;
@@ -498,7 +474,7 @@ set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000001","r
 
 select lives_ok(
   $$ select * from public.get_monthly_revenue(100000) $$,
-  'An absurd month count no longer runs off the end of the calendar'
+  'An absurd month count does not run off the end of the calendar'
 );
 
 select is(
@@ -514,15 +490,11 @@ select is(
 );
 
 -- ---------------------------------------------------------------------------
--- 11) A clinic can be deleted (finding B15)
+-- 11) A clinic can be deleted
 --
--- It could not be, and the reason was circular: the audit trigger wrote a row
--- FOR the delete, that row carried the clinic_id, and audit_logs.clinic_id
--- references clinics. Nothing in the app deletes a clinic, so nobody hit it —
--- until a clinic has to be offboarded, which a KVKK erasure request can force.
---
--- This asserts the database no longer refuses on a technicality. It does not
--- make deletion safe: real offboarding exports the records first.
+-- The audit row for the delete carries the clinic_id, which references clinics;
+-- that must not block deletion (KVKK erasure can force offboarding). This does
+-- not make deletion safe: real offboarding exports the records first.
 -- ---------------------------------------------------------------------------
 reset role;
 

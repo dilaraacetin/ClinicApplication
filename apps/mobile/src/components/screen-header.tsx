@@ -15,9 +15,8 @@ type ScreenHeaderProps = {
   /** Centres the title between the two round buttons, as the modals do. */
   centered?: boolean;
   /**
-   * Puts the subtitle under the title rather than above it. Above is the house
-   * default — a date or a week range leading into the screen name — but a
-   * subtitle that describes the screen reads after it.
+   * Puts the subtitle under the title. The default (above) suits a date or week
+   * range; a subtitle that describes the screen reads better below.
    */
   subtitleBelow?: boolean;
 };

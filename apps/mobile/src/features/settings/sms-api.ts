@@ -1,10 +1,7 @@
 /**
- * The SMS admin screen's data (docs/01-BACKEND.md § 6).
- *
- * Three separate questions, deliberately: what went out, how much of the
- * allowance is left, and whose account is paying for it. The third never
- * returns a password — `clinic_sms_status` is a different function from the
- * one the sender uses, and only the sender's is allowed to decrypt.
+ * Data for the SMS admin screen: the send log, remaining allowance and account.
+ * `clinic_sms_status` never returns the password; only the sender's function
+ * may decrypt it.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query-keys';
@@ -124,8 +121,7 @@ export function useSaveSmsAccount() {
         p_password: input.password,
         p_sender: input.sender,
       });
-      // The function's own messages are already in Turkish and say which field
-      // is wrong, so they are better than anything generic written here.
+      // The function's messages are Turkish and name the invalid field.
       if (error) throw new Error(error.message);
     },
     onSuccess: () => {

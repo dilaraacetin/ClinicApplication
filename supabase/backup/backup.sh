@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
-# Daily database backup (docs/00-PROJE-GENEL.md § 7.5).
+# Daily database backup.
 #
-# Backups stay inside Türkiye: the primary copy on this server, the second copy
-# on the secondary storage in Türkiye pointed to by BACKUP_MIRROR_DIR. They are
-# never copied to an object store abroad (S3 us-east-1, GCS, etc.).
+# Backups stay inside Türkiye: the primary copy on this server, the second on
+# the storage BACKUP_MIRROR_DIR points to. Never copy them to storage abroad.
 #
 # Cron example (nightly at 03:15):
 #   15 3 * * * /opt/klinikapp/supabase/backup/backup.sh >> /var/log/klinikapp-backup.log 2>&1
 
 set -Eeuo pipefail
 
-# The dump contains patient data, so the file must be owner-readable from the
-# moment it is created. Applying chmod afterwards leaves a window in which the
-# file is readable under the default umask.
+# The dump contains patient data: owner-only from creation, since a later
+# chmod leaves a window under the default umask.
 umask 077
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

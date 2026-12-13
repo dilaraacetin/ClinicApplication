@@ -1,25 +1,20 @@
 -- ===========================================================================
--- Team management: inviting an employee, and retiring one (docs/04 § 2)
+-- Team management: inviting an employee, and retiring one
 --
--- Until now accounts were created by hand at install time. The clinic manages
--- its own team from here on.
---
--- Everything that has a RULE lives in this file rather than in the edge
--- functions: who may invite, who may be deactivated, what gets audited. The
--- edge functions own only what SQL cannot do — creating the auth user, sending
--- the invitation e-mail and banning a sign-in. That split is deliberate: the
--- rules are then testable with pgTAP, and a second caller cannot bypass them.
+-- The rules (who may invite or deactivate, what gets audited) live here, so
+-- they are testable with pgTAP and no caller can bypass them. The edge functions
+-- do only what SQL cannot: create the auth user, send the e-mail, ban sign-in.
 -- ===========================================================================
 
 alter table public.profiles
-  -- Invitation sent; null for the accounts created at install time.
+  -- Null for accounts created at install time.
   add column invited_at timestamptz,
-  -- Filled the first time the employee confirms their e-mail and sets a
-  -- password. Until then the row is an invitation, not a colleague.
+  -- Set when the employee first confirms their e-mail; until then the row is
+  -- an outstanding invitation.
   add column activated_at timestamptz,
   add column deactivated_at timestamptz;
 
--- The accounts that already exist are people who have been working here.
+-- Existing active accounts count as activated.
 update public.profiles
 set activated_at = created_at
 where is_active;
@@ -27,8 +22,7 @@ where is_active;
 -- ---------------------------------------------------------------------------
 -- `is_active` and `deactivated_at` must agree
 --
--- Two columns saying the same thing drift apart. This keeps them in step no
--- matter which path writes the row.
+-- Kept in step here regardless of which path writes the row.
 -- ---------------------------------------------------------------------------
 create or replace function public.profiles_stamp_deactivation()
 returns trigger
@@ -50,9 +44,8 @@ create trigger profiles_stamp_deactivation_trigger
 -- ---------------------------------------------------------------------------
 -- An employee edits their own name, and nothing else
 --
--- RLS grants or refuses a whole row, so "only these columns" has to be a
--- trigger. Without it, adding a self-update policy would let anyone promote
--- themselves to admin.
+-- RLS cannot restrict columns, so a trigger does; otherwise the self-update
+-- policy would let anyone promote themselves to admin.
 -- ---------------------------------------------------------------------------
 create or replace function public.profiles_restrict_self_update()
 returns trigger
@@ -61,8 +54,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  -- The service role acts on behalf of an admin through the RPCs below, which
-  -- do their own checking.
+  -- The service role acts for an admin through the RPCs below, which check
+  -- permissions themselves.
   if current_setting('role', true) = 'service_role' or public.is_admin() then
     -- Even an admin does not move a colleague to another clinic.
     if new.clinic_id is distinct from old.clinic_id then
@@ -89,8 +82,7 @@ create trigger profiles_restrict_self_update_trigger
   before update on public.profiles
   for each row execute function public.profiles_restrict_self_update();
 
--- An employee may fix their own name; the trigger above decides what "own
--- profile" is allowed to mean.
+-- An employee may edit their own profile; the trigger above limits the columns.
 create policy profiles_update_self on public.profiles
   for update to authenticated
   using (user_id = (select auth.uid()))
@@ -99,9 +91,8 @@ create policy profiles_update_self on public.profiles
 -- ---------------------------------------------------------------------------
 -- `activated_at` — set when the invitation is actually accepted
 --
--- The edge function cannot know when that happens; it is the auth system that
--- finds out. Confirming the e-mail is the moment an invitation becomes a
--- working account.
+-- Only the auth system sees the e-mail confirmation, so a trigger on
+-- auth.users stamps it.
 -- ---------------------------------------------------------------------------
 create or replace function public.profiles_mark_activated()
 returns trigger
@@ -126,9 +117,9 @@ create trigger profiles_mark_activated_trigger
 -- ---------------------------------------------------------------------------
 -- Inviting: the database half
 --
--- The edge function has already created the auth user and sent the e-mail.
--- What is left is the profile, the weekly schedule and the audit entry — and
--- the check that the caller was entitled to any of it.
+-- Called after the edge function has created the auth user and sent the
+-- e-mail: checks the caller is an admin, then writes the profile, the weekly
+-- schedule and the audit entry.
 -- ---------------------------------------------------------------------------
 create or replace function public.admin_invite_employee(
   p_actor uuid,
@@ -164,8 +155,7 @@ begin
      coalesce(nullif(p_employment_type, ''), 'full_time'), now())
   returning id into new_profile;
 
-  -- A receptionist or admin has no weekly therapy schedule; passing one is not
-  -- an error, it simply has nothing to attach to.
+  -- Only therapists get a schedule; one passed for another role is ignored.
   if p_role = 'therapist' then
     insert into public.work_schedules (clinic_id, therapist_id, weekday, starts_at, ends_at)
     select
@@ -188,10 +178,9 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Looking an address up before inviting it
 --
--- The edge function needs to tell three cases apart: unknown address, an
--- invitation still outstanding, and a colleague who already works here. Only
--- the auth schema knows the address, and PostgREST cannot reach it, so this
--- narrow function answers the question instead of exposing auth.users.
+-- Tells apart an unknown address, an outstanding invitation and an existing
+-- colleague. PostgREST cannot reach auth.users, so this narrow function
+-- answers instead of exposing it.
 -- ---------------------------------------------------------------------------
 create or replace function public.profile_by_email(p_email text)
 returns table (profile_id uuid, clinic_id uuid, activated_at timestamptz)
@@ -212,9 +201,8 @@ grant execute on function public.profile_by_email(text) to service_role;
 -- ---------------------------------------------------------------------------
 -- The team list shows e-mail addresses
 --
--- `profiles` deliberately does not store the address — auth.users owns it, and
--- two copies drift. But an admin looking at "Davetli" needs to see where the
--- invitation went, so this reads it back for their own clinic only.
+-- `profiles` does not store the address; auth.users owns it. This reads it
+-- back for the admin's own clinic only.
 -- ---------------------------------------------------------------------------
 create or replace function public.employee_emails()
 returns table (profile_id uuid, email text)
@@ -276,12 +264,9 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Retiring an employee, and bringing one back
 --
--- The account is never deleted. Notes, overtime and the audit trail stay
--- exactly as they are — they are a record of work that was done, and a record
--- that disappears when someone leaves is not a record.
---
--- Future appointments are NOT cancelled either. They are counted and handed
--- back, so the manager can move them to another therapist deliberately.
+-- The account is never deleted: notes, overtime and the audit trail remain as
+-- a record of work done. Future appointments are not cancelled; they are
+-- counted and returned so the admin can reassign them.
 -- ---------------------------------------------------------------------------
 create or replace function public.admin_set_employee_status(
   p_actor uuid,
@@ -317,12 +302,8 @@ begin
     raise exception 'Çalışan bulunamadı.' using errcode = '42501';
   end if;
 
-  -- "The last admin cannot be deactivated" is NOT checked here. An actor who
-  -- got this far is an active admin and is not the target, so from this
-  -- function's point of view another admin always remains — the check would be
-  -- unreachable. It also would not cover the real way to end up with no admin,
-  -- which is demoting yourself on the roles screen. Both paths are caught by
-  -- profiles_require_admin_trigger below.
+  -- The last-admin rule is enforced by profiles_require_admin_trigger, which
+  -- also covers demotion via a role change.
   update public.profiles p
   set is_active = p_active
   where p.id = p_profile_id;
@@ -345,9 +326,8 @@ begin
 end;
 $$;
 
--- These act on behalf of an admin whose identity is passed in, so they are the
--- service role's alone. A client presenting its own JWT cannot call them and
--- therefore cannot name someone else as the actor.
+-- These take the acting admin as a parameter, so only the service role may
+-- call them; a client cannot name someone else as the actor.
 revoke all on function public.admin_invite_employee(uuid, uuid, text, text, text, text, jsonb) from public, authenticated, anon;
 revoke all on function public.admin_reinvite_employee(uuid, uuid) from public, authenticated, anon;
 revoke all on function public.admin_set_employee_status(uuid, uuid, boolean) from public, authenticated, anon;
@@ -359,10 +339,8 @@ grant execute on function public.admin_set_employee_status(uuid, uuid, boolean) 
 -- ---------------------------------------------------------------------------
 -- `is_active` moves only through admin_set_employee_status
 --
--- The Settings screen used to flip the column directly. That left the account
--- able to sign in — the ban lives in the auth system, which only the edge
--- function can reach — and skipped the last-admin check. Closing the direct
--- path is what makes those guarantees true rather than merely intended.
+-- A direct update would skip the sign-in ban, which only the edge function can
+-- apply in the auth system.
 -- ---------------------------------------------------------------------------
 create or replace function public.profiles_guard_active_column()
 returns trigger
@@ -388,10 +366,8 @@ create trigger profiles_guard_active_column_trigger
 -- ---------------------------------------------------------------------------
 -- A clinic always keeps at least one active admin
 --
--- There are two ways to lose the last one: deactivating them, or demoting them
--- to therapist. The roles screen only ever prevented the second in its own UI.
--- Checking the clinic AFTER the change catches both, including the case an
--- admin does to their own account.
+-- The last admin can be lost by deactivation or by demotion. Checking the
+-- clinic after the change catches both, including on one's own account.
 -- ---------------------------------------------------------------------------
 create or replace function public.profiles_require_admin()
 returns trigger
@@ -423,9 +399,7 @@ create trigger profiles_require_admin_trigger
   after update of role, is_active on public.profiles
   for each row execute function public.profiles_require_admin();
 
--- Inviting and retiring are personnel events; they belong in the same trail as
--- everything else. The RPCs above write a row of their own with the real actor
--- (the service role has no profile to attribute a write to), so the generic
--- trigger is deliberately NOT attached to profiles.
+-- audit_write is deliberately not attached to profiles: the service role has no
+-- profile to attribute a write to, so the RPCs above log with the real actor.
 comment on column public.profiles.activated_at is
   'Set by profiles_mark_activated_trigger when the invited user confirms their e-mail. Null means the invitation is still outstanding.';

@@ -18,17 +18,14 @@ rows across a whole table and the benchmark clinic is in all of them.
 ## What it is for
 
 Access control in this project is enforced by 45 row-level security policies.
-They are correct, and correctness is the part pgTAP already checks. What pgTAP
-cannot see is that a policy written one way is evaluated once per query and the
-same policy written another way is evaluated once per **row** — so the cost of
-checking who you are gets multiplied by the size of the clinic.
+pgTAP checks that they are correct. What it cannot see is that a policy written
+one way is evaluated once per query and the same policy written another way is
+evaluated once per **row** — so the cost of checking who you are grows with the
+size of the clinic. With the seed's twenty patients the difference is
+invisible; it only shows with a real practice's worth of rows.
 
-Nobody notices while developing. The seed has twenty patients, and twenty
-times nothing is nothing. Finding B2 in `docs/test-raporu-2026-10-02.md` is
-what that looks like at the scale of a real practice, and it is only visible
-with a real practice's worth of rows.
-
-Measured on the generated clinic, before and after `20261108100000`:
+Measured on the generated clinic, before and after `20261108100000`, which
+rewrote the policies to evaluate their helpers once per query:
 
 | Role      | Screen           |  Before | After | Change         |
 | --------- | ---------------- | ------: | ----: | -------------- |
@@ -40,24 +37,20 @@ Measured on the generated clinic, before and after `20261108100000`:
 | admin     | day summary      |   428ms | 103ms | 4,2x faster    |
 
 Every "after" figure sits on an ~85ms floor that is `docker exec` and psql
-startup, not the query. The real improvements are therefore larger than the
-table can show; the measurement cannot resolve below its own overhead.
+startup, not the query, so the real improvements are larger than shown.
 
-## The half that matters more
+## Row visibility
 
-A policy rewrite that makes things fast and quietly widens what a therapist can
-read would be far worse than the slowness it cured, and it would not show up in
-a timing table.
+A policy rewrite that makes things fast but widens what a therapist can read
+would not show up in a timing table.
 
 So `measure` also records, for each role and each of thirteen tables, a
 checksum of every row id that role can see. `compare` prints those first and
-exits non-zero if a single one moved. The B2 rewrite touched 42 policies and
-the checksums were identical across 3 roles and 13 tables — which is a
-measurement, not an assurance.
+exits non-zero if a single one moved. For the rewrite above (42 policies) the
+checksums were identical across 3 roles and 13 tables.
 
 `rls_test.sql` carries the structural half of the same guard: it fails if any
-policy calls a helper per row again. Between them, the test says the shape is
-right and the benchmark says the shape is worth having.
+policy calls a helper per row.
 
 ## Reading the output
 
@@ -74,6 +67,5 @@ rooms and schedules, so the seed is never touched and `cleanup` is a single
 clinic delete. Appointments are laid out one therapist per room, five slots a
 day, so no two ever collide on the exclusion constraints; `created_by` is the
 therapist, which keeps the notification trigger from generating a row per
-appointment, since notifications are not what B2 is about. The audit and
-overtime triggers are left on, because their rows are part of the shape being
-measured.
+appointment. The audit and overtime triggers are left on, because their rows
+are part of the shape being measured.

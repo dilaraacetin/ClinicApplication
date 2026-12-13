@@ -78,9 +78,8 @@ export default function PatientDetailScreen() {
 
   return (
     <Screen safeAreaBottom={false}>
-      {/* On the timeline the screen header carries the patient's identity and
-          the export action, and the big summary card gives way to the
-          timeline's own strip (design, p. 10). */}
+      {/* On the timeline the header carries the patient's identity and the
+          export action, and the summary card gives way to the timeline strip. */}
       <ScreenHeader
         title={data.fullName}
         subtitle={
@@ -103,7 +102,6 @@ export default function PatientDetailScreen() {
         }
       />
 
-      {/* Summary card */}
       {tab === 'timeline' ? null : (
         <Card>
           <View style={styles.summaryHeader}>
@@ -124,8 +122,8 @@ export default function PatientDetailScreen() {
           <View style={styles.miniCards}>
             <View style={styles.miniCard}>
               <Text style={styles.miniLabel}>Kalan seans</Text>
-              {/* The label promises what is LEFT, so the figure has to be the
-                remaining count; the bar shows how much of the package is used. */}
+              {/* The label says "left", so the figure is the remaining count;
+                  the bar shows how much of the package is used. */}
               <Text style={styles.miniValue}>
                 {data.remainingSessions}/{data.totalSessions}
               </Text>
@@ -149,8 +147,8 @@ export default function PatientDetailScreen() {
         </Card>
       )}
 
-      {/* Tabs — four of them no longer fit a phone width, so the strip scrolls
-          rather than truncating "Zaman Çizelgesi" to nothing. */}
+      {/* Four tabs do not fit a phone width, so the strip scrolls rather than
+          truncating "Zaman Çizelgesi". */}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -292,8 +290,7 @@ function NoteCard({
         {note.isSubstitute ? <Text style={styles.substitute}>yerine bakan terapist</Text> : null}
       </View>
 
-      {/* A saved note cannot be edited, so this is the only route to correcting
-          it (docs/02-MOBILE.md § 3.8). */}
+      {/* A saved note cannot be edited; adding a correction is the only way to fix it. */}
       {note.status === 'final' ? (
         <Button
           label="Düzeltme ekle"
@@ -465,7 +462,6 @@ function AssessmentTab({
   );
 }
 
-/** Keys come from a free-form jsonb column; unknown ones fall back to the raw key. */
 /**
  * "Bu hastaya SMS gönderilsin mi?"
  *
@@ -501,9 +497,8 @@ function SmsPreferenceRow({ patientId, optOut }: Readonly<{ patientId: string; o
 }
 
 /**
- * A note stays signed by whoever wrote it, including after they leave — the
- * record is of work that was done. Saying so avoids the reader looking for a
- * colleague who is no longer here (docs/04 § 3.4).
+ * A note stays signed by its author even after they leave; the label says so,
+ * so the reader does not look for a colleague who is no longer here.
  */
 function signedBy(name: string, isActive: boolean): string {
   return isActive ? name : `${name} (ayrıldı)`;

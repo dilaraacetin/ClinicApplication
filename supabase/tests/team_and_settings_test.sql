@@ -1,11 +1,6 @@
 -- ===========================================================================
--- Team, overtime and admin settings (pgTAP)
---
--- Run with:  supabase test db
---
--- Covers the phase 3 surface: the weekly figures behind the therapist chart,
--- the overtime approval path, and the admin-only writes behind the settings
--- screens.
+-- Team, overtime and admin settings (pgTAP): the weekly figures behind the
+-- therapist chart, overtime approval, and admin-only settings writes.
 -- ===========================================================================
 
 begin;
@@ -44,8 +39,7 @@ select is(
   'A weekday without a schedule plans no minutes'
 );
 
--- Ayşe Tan is part time (Tue and Thu only), so her week plans less than a
--- full-time therapist's.
+-- Ayşe Tan is part time (Tue and Thu only).
 select cmp_ok(
   (select sum(planned_minutes)::int from public.get_therapist_week(
      'b0000000-0000-0000-0000-000000000005', date_trunc('week', current_date)::date)),
@@ -74,7 +68,7 @@ select isnt_empty(
 -- 3) Overtime approval
 -- ---------------------------------------------------------------------------
 
--- An admin approving stamps the approver and the timestamp via the trigger.
+-- The trigger stamps the approver and the timestamp.
 select lives_ok(
   $$ select public.approve_overtime(
        (select id from public.overtime_records where status = 'pending'
@@ -92,7 +86,6 @@ select is(
   'Approval stamps who approved it and when'
 );
 
--- Approving the same record twice is refused rather than silently repeated.
 select throws_ok(
   $$ select public.approve_overtime(
        (select id from public.overtime_records where status = 'approved' limit 1),
@@ -103,10 +96,10 @@ select throws_ok(
 );
 
 -- ---------------------------------------------------------------------------
--- 4) A therapist cannot approve — and now hears about it
+-- 4) A therapist cannot approve, and gets an error
 --
--- RLS filters rows instead of raising, so the RPC used to return success while
--- changing nothing. It now reports the refusal.
+-- RLS filters rows instead of raising, so the RPC checks and reports the refusal
+-- rather than returning success after changing nothing.
 -- ---------------------------------------------------------------------------
 reset role;
 set local role authenticated;
@@ -158,9 +151,8 @@ select throws_ok(
   'A therapist cannot define a package'
 );
 
--- A therapist may now edit their own profile (their name), so this write is no
--- longer filtered away by RLS — profiles_restrict_self_update refuses it out
--- loud instead. The role still does not move, which is the point.
+-- RLS allows a therapist to update their own profile row;
+-- profiles_restrict_self_update refuses the role change.
 select throws_ok(
   $$ update public.profiles set role = 'admin'
      where id = 'b0000000-0000-0000-0000-000000000002' $$,
@@ -185,10 +177,8 @@ select lives_ok(
 -- ---------------------------------------------------------------------------
 -- 7) The clinic row: what an admin may change about their own clinic
 --
--- RLS grants UPDATE on the row but cannot restrict columns, so without the
--- trigger an admin could rewrite `sms_daily_limit` — the one number standing
--- between a loop and a four-figure invoice, and a future subscription
--- allowance besides.
+-- RLS cannot restrict columns, so a trigger stops an admin from raising
+-- `sms_daily_limit`, the cap that bounds SMS cost.
 -- ---------------------------------------------------------------------------
 create temp table clinic_audit_before as
 select count(*)::int as n from public.audit_logs where entity = 'clinics';
@@ -229,7 +219,7 @@ select is(
   'The allowance is still what it was'
 );
 
--- Every one of those changes is on the record, including which fields moved.
+-- The audit row records which fields changed.
 select isnt_empty(
   $$ select 1 from public.audit_logs
      where entity = 'clinics' and action = 'update'

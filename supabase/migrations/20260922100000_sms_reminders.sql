@@ -1,12 +1,9 @@
--- SMS appointment reminders (docs/01-BACKEND.md § 6).
+-- SMS appointment reminders.
 --
--- The message may carry the patient's name, the time and the clinic name and
--- nothing else. No diagnosis, no note, no therapist — a reminder travels over
--- a third party's network and must not leak a health fact.
---
--- That rule is enforced here rather than in the edge function:
--- `get_reminder_targets` returns exactly the fields a reminder is allowed to
--- contain, so the function has nothing sensitive to leak even by mistake.
+-- A reminder carries only the patient's name, the time and the clinic name: it
+-- travels over a third party's network and must not leak a health fact.
+-- `get_reminder_targets` returns exactly those fields, so the edge function has
+-- nothing sensitive to leak.
 
 create table public.sms_logs (
   id bigint generated always as identity primary key,
@@ -16,8 +13,7 @@ create table public.sms_logs (
   patient_id uuid references public.patients (id) on delete set null,
   -- Never the full number: `0532 *** ** 01`.
   phone_masked text not null,
-  -- The exact text that was sent, so a dispute can be settled. It contains
-  -- only name, time and clinic name by construction.
+  -- The exact text sent, so a dispute can be settled.
   message text not null,
   status text not null check (status in ('sent', 'failed', 'skipped')),
   provider text,
@@ -29,18 +25,16 @@ create table public.sms_logs (
 create index sms_logs_clinic_sent_at_idx on public.sms_logs (clinic_id, sent_at desc);
 create index sms_logs_appointment_idx on public.sms_logs (appointment_id);
 
--- One reminder per appointment. A retried or double-fired cron run must not
--- text the same patient twice; a failed attempt can be retried after the failed
--- row is removed by an admin, which is deliberate friction.
+-- One successful reminder per appointment, so a retried or double-fired cron
+-- run cannot text the same patient twice.
 create unique index sms_logs_one_per_appointment
   on public.sms_logs (appointment_id)
   where appointment_id is not null and status = 'sent';
 
 alter table public.sms_logs enable row level security;
 
--- Only the admin reads the send history. There is no INSERT policy: rows are
--- written by the edge function under the service role, so a client cannot
--- forge a "we texted them" record.
+-- Only the admin reads the send history. No INSERT policy: rows are written by
+-- the edge function under the service role, so a client cannot forge one.
 create policy sms_logs_select on public.sms_logs
   for select to authenticated
   using (clinic_id = public.current_clinic_id() and public.is_admin());
@@ -84,8 +78,7 @@ returns table (
   patient_id uuid,
   patient_name text,
   phone text,
-  -- Returned alongside the number so the caller logs the same mask the
-  -- database would produce, without a round trip per message.
+  -- So the caller logs the same mask without a round trip per message.
   phone_masked text,
   starts_at timestamptz,
   local_time text

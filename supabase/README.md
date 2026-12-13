@@ -1,7 +1,7 @@
 # Supabase — self-hosted (Türkiye)
 
-This directory holds KlinikApp's data layer. See `docs/01-BACKEND.md` for the
-detailed schema and RLS design.
+This directory holds KlinikApp's data layer: schema, RLS policies, edge
+functions, tests and operational scripts.
 
 > **Hard constraint:** all patient data is stored in Türkiye. Neither Supabase
 > Cloud nor a VPS located abroad is used. The Docker stack runs on a server in
@@ -9,16 +9,16 @@ detailed schema and RLS design.
 
 ## Directories
 
-| Directory                             | Contents                                                                   |
-| ------------------------------------- | -------------------------------------------------------------------------- |
-| `docker/`                             | Self-hosted Supabase stack (a copy of upstream `supabase/supabase/docker`) |
-| `docker/docker-compose.klinikapp.yml` | **Our** security layer — session limits, password policy, sign-up disabled |
-| `migrations/`                         | Ordered SQL migration files (schema, RLS, triggers)                        |
-| `seed/`                               | Development seed data (1 clinic, 6 users, 20 patients, 20 appointments)    |
-| `functions/`                          | Edge functions: `send-reminders`                                           |
-| `tests/`                              | pgTAP tests: RLS and business rules                                        |
-| `cron/`                               | Scheduled jobs: nightly SMS reminders                                      |
-| `backup/`                             | `pg_dump`-based daily backup script                                        |
+| Directory                             | Contents                                                                                         |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `docker/`                             | Self-hosted Supabase stack (a copy of upstream `supabase/supabase/docker`)                       |
+| `docker/docker-compose.klinikapp.yml` | **Our** security layer — session limits, password policy, sign-up disabled                       |
+| `migrations/`                         | Ordered SQL migration files (schema, RLS, triggers)                                              |
+| `seed/`                               | Development seed data (1 clinic, 6 users, 20 patients, 20 appointments)                          |
+| `functions/`                          | Edge functions: `invite-employee`, `send-notifications`, `send-reminders`, `set-employee-status` |
+| `tests/`                              | pgTAP tests: RLS and business rules                                                              |
+| `cron/`                               | Scheduled jobs: nightly SMS reminders                                                            |
+| `backup/`                             | `pg_dump`-based daily backup script                                                              |
 
 ## Development environment
 
@@ -52,7 +52,7 @@ docker compose -f docker-compose.yml -f docker-compose.klinikapp.yml up -d
 `.env.example` ships with open sign-up (`DISABLE_SIGNUP=false`) and no session
 lifetime limit. This layer closes sign-up, imposes a 12-hour absolute and
 2-hour inactivity session limit, and enforces the strong password policy
-(docs/00-PROJE-GENEL.md § 7.4). The local CLI stack reads the same policies from
+(KVKK technical measures). The local CLI stack reads the same policies from
 `config.toml` — when you change one, update the other.
 
 `.env` is **never committed**. The default secrets in `.env.example` are demo
@@ -72,7 +72,7 @@ Default addresses: API `http://localhost:8000`, Studio `http://localhost:8000`
 4. Point `SUPABASE_PUBLIC_URL` and `API_EXTERNAL_URL` at the clinic's domain and
    put a TLS-terminating reverse proxy in front of it (the
    `docker-compose.caddy.yml` or `docker-compose.nginx.yml` layer).
-   **All traffic flows over TLS** (docs/00-PROJE-GENEL.md § 7.3).
+   **All traffic flows over TLS.**
 5. Do not expose the database port (5432); only 443.
 6. Wire `backup/backup.sh` into a daily cron job.
 
@@ -91,8 +91,7 @@ That file is never edited by hand; CI fails if it drifts from the schema.
 - Every change is a new file; existing migrations are never edited.
 - File name: `<UTCtimestamp>_<short_description>.sql`, e.g.
   `20260921120000_create_clinics.sql`.
-- **Every RLS policy is preceded by a comment explaining its rationale**
-  (docs/01-BACKEND.md § 3).
+- **Every RLS policy is preceded by a comment explaining its rationale.**
 
 ## Upgrading
 

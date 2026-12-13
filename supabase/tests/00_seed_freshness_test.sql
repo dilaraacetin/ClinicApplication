@@ -1,21 +1,9 @@
 -- ===========================================================================
--- Is the seed still today's? (pgTAP)
+-- Seed freshness check (pgTAP). Named to sort first.
 --
--- Run with:  supabase test db
---
--- Named to sort first, so it is the first thing the suite says.
---
--- The seed builds its appointments relative to current_date, so a database
--- left alone overnight has no appointments "today". Several tests then fail at
--- once — the day summary counts 0 instead of 18, the morning agenda reaches
--- nobody, the recurring series finds no busy slot to skip — and every one of
--- those failures points at the wrong thing. It cost real time three times in
--- one week of work on this repository before this file existed.
---
--- The fix is one command, and the point of this test is to name it instead of
--- leaving somebody to deduce it from five unrelated-looking failures:
---
---     npm run db:reset
+-- The seed builds appointments relative to current_date, so a database left
+-- overnight has none "today" and several unrelated-looking tests fail.
+-- The fix is: npm run db:reset
 -- ===========================================================================
 
 begin;

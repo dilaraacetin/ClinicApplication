@@ -156,8 +156,8 @@ function TherapistCard({ member, onPress }: Readonly<{ member: TeamMember; onPre
 }
 
 /**
- * Four states, in the order the design shows them: in session, between
- * sessions, shift not started yet, and nothing left today.
+ * Four states: in session, between sessions, shift not started yet, and
+ * nothing left today.
  */
 function LiveStatus({ member }: Readonly<{ member: TeamMember }>) {
   if (member.currentPatientName) {

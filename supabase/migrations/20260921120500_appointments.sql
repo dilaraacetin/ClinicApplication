@@ -1,8 +1,8 @@
 -- Appointments.
 --
 -- Overlap prevention lives in the database: two overlapping appointments cannot
--- be written for the same room or the same therapist (docs/01-BACKEND.md § 2).
--- Cancelled appointments are exempt, so a freed-up slot can be rebooked.
+-- be written for the same room or the same therapist. Cancelled appointments
+-- are exempt, so a freed-up slot can be rebooked.
 
 create table public.appointments (
   id uuid primary key default gen_random_uuid(),

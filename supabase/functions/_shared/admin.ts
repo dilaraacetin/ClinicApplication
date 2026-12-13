@@ -1,10 +1,8 @@
 /**
- * Shared plumbing for the employee-management functions.
- *
- * The service role key never reaches the app, so anything that creates or bans
- * an auth user has to happen here. What this file does NOT do is decide who is
- * allowed to: it identifies the caller and hands their profile id to the
- * database functions, which own the rules (supabase/migrations — docs/04 § 2).
+ * Shared code for the employee-management functions. Creating or banning an
+ * auth user needs the service role key, so it happens here. Authorization is
+ * not decided here: the caller's profile id goes to the database functions,
+ * which own the rules.
  */
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 
@@ -36,12 +34,9 @@ function env(name: string): string {
 }
 
 /**
- * Establishes who is calling.
- *
- * The caller's JWT is verified by asking the auth server about it rather than
- * by trusting its contents, and the role is read from `profiles` rather than
- * from the token — a claim in a token is whatever was true when it was issued,
- * and an admin who was retired an hour ago would still be carrying one.
+ * Verifies the caller's JWT with the auth server and reads the role from
+ * `profiles`, not from token claims: a claim reflects issue time, so a
+ * recently retired admin would still carry one.
  */
 export async function requireAdmin(request: Request): Promise<AdminContext> {
   const authorization = request.headers.get('Authorization') ?? '';

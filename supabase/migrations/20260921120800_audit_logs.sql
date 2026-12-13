@@ -1,9 +1,8 @@
--- Audit log (KVKK technical measure — docs/00-PROJE-GENEL.md § 7.2).
+-- Audit log (KVKK technical measure).
 --
--- Every access to and every change of a patient record is logged: who, when,
--- which record, which operation. The table is INSERT-only; nobody can update or
--- delete from it. Patient names, diagnoses and note contents are never written
--- to `meta` — it holds metadata only, such as which fields changed.
+-- Every access to and change of a patient record is logged: who, when, which
+-- record, which operation. The table is insert-only. `meta` holds metadata only
+-- (e.g. changed field names), never names, diagnoses or note contents.
 
 create table public.audit_logs (
   id bigint generated always as identity primary key,
@@ -47,7 +46,7 @@ begin
     row_id := new.id;
   end if;
 
-  -- ONLY the names of the changed fields are kept; their values are never logged.
+  -- Only the names of changed fields are kept, never their values.
   if tg_op = 'UPDATE' then
     select array_agg(key)
     into changed
@@ -75,7 +74,7 @@ end;
 $$;
 
 comment on function public.audit_write() is
-  'Records writes on the patients and session_notes tables into audit_logs. Field values are not logged, only the names of the changed fields.';
+  'Records writes on patient-related tables into audit_logs. Field values are not logged, only the names of the changed fields.';
 
 create trigger patients_audit
   after insert or update or delete on public.patients
@@ -100,9 +99,8 @@ create trigger payments_audit
 -- ---------------------------------------------------------------------------
 -- Read auditing
 --
--- The client calls this RPC when a patient detail screen opens
--- (docs/02-MOBILE.md § 3.7). Only patients the user can see under RLS can be
--- logged, so a claimed access to another clinic's patient never gets recorded.
+-- The client calls this RPC when a patient detail screen opens. Only patients
+-- in the caller's clinic can be logged.
 -- ---------------------------------------------------------------------------
 
 create or replace function public.log_patient_access(p_patient_id uuid)

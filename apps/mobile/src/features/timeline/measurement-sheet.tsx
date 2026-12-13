@@ -44,7 +44,7 @@ export function MeasurementSheet({ patientId, patientName, visible, onClose }: P
   const [value, setValue] = useState('');
   const [daysAgo, setDaysAgo] = useState(0);
 
-  /** The previous reading of the same kind, so the value has something to sit against. */
+  /** The previous reading of the same kind, shown for comparison. */
   const previous = useMemo(
     () => (measurements.data ?? []).filter((m) => m.kind === kind).at(-1) ?? null,
     [measurements.data, kind],
@@ -93,7 +93,7 @@ export function MeasurementSheet({ patientId, patientName, visible, onClose }: P
         />
       }
     >
-      {/* Kind picker — a segmented control on a track, as in the design */}
+      {/* Kind picker: segmented control */}
       <View style={styles.segmented}>
         {KINDS.map((option) => {
           const selected = kind === option;
@@ -119,7 +119,6 @@ export function MeasurementSheet({ patientId, patientName, visible, onClose }: P
         })}
       </View>
 
-      {/* The value is the point of this sheet, so it is the biggest thing on it */}
       <View style={styles.field}>
         <Text style={styles.label}>{measurementLabels[kind]}</Text>
         <View style={styles.valueBox}>

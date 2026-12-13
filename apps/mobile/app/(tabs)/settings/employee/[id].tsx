@@ -35,7 +35,6 @@ const ROLE_SUMMARY: Record<Role, string> = {
   receptionist: 'Randevu, hasta kaydı ve ödeme işlemlerini yapar.',
 };
 
-/** Employee detail (docs/04 § 3.3). */
 export default function EmployeeScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -127,9 +126,8 @@ export default function EmployeeScreen() {
           ) : person.invitedAt ? (
             <Chip label={`Davet ${formatDate(person.invitedAt)}`} />
           ) : null}
-          {/* "12 Oca 2026'da ayrıldı" needs the Turkish locative suffix, which
-              changes with the month's last vowel; a fixed 'de is wrong half the
-              time, so the label carries the date instead of a sentence. */}
+          {/* A sentence ("12 Oca 2026'da ayrıldı") would need a locative suffix
+              that varies with the month's last vowel, so the label is a date. */}
           {person.deactivatedAt ? (
             <Chip label={`Ayrılış ${formatDateMedium(person.deactivatedAt)}`} />
           ) : null}
@@ -258,8 +256,8 @@ function ActiveSections({
             style={styles.roleButton}
           />
         </View>
-        {/* Changing your own role is how a clinic ends up without an admin; the
-            database refuses it outright, so it is not offered either. */}
+        {/* Changing your own role could leave the clinic without an admin; the
+            database refuses it, so it is not offered. */}
         {isSelf ? <Text style={styles.note}>Kendi rolünüzü değiştiremezsiniz.</Text> : null}
       </Card>
 
@@ -406,9 +404,7 @@ function InactiveSections({
         fullWidth
         style={styles.reactivate}
       />
-      {/* The account comes back as it was — same role, same schedule, same
-          password. Reactivation does not re-invite; saying otherwise here would
-          promise something the app does not do. */}
+      {/* Reactivation restores role, schedule and password; it does not re-invite. */}
       <Text style={styles.footerNote}>
         Aktife alındığında rolü ve çalışma planı olduğu gibi geri gelir; çalışan mevcut şifresiyle
         giriş yapar.

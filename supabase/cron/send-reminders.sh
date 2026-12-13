@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# Nightly appointment reminders (docs/01-BACKEND.md § 6).
-#
-# Calls the send-reminders edge function, which texts tomorrow's patients.
-#
-# The service role key stays in supabase/docker/.env, the same place as every
-# other secret, rather than inside the database where a pg_cron command would
-# expose it to anyone who can read cron.job.
+# Nightly appointment reminders: calls the send-reminders edge function.
+# OS cron rather than pg_cron keeps the service role key out of cron.job,
+# which anyone with database read access could see.
 #
 # Crontab:
 #    0 18 * * *   …/send-reminders.sh               >> /var/log/klinikapp-reminders.log 2>&1
@@ -13,17 +9,12 @@
 #   */15 9-19 * * * …/send-reminders.sh cancellations    >> /var/log/klinikapp-reminders.log 2>&1
 #    30 * * * *     …/send-reminders.sh delivery-reports >> /var/log/klinikapp-reminders.log 2>&1
 #
-# The 19:00 line is the retry: a reminder that already went out is excluded by
-# a unique index, so the second run picks up exactly the failures. It is one
-# retry and not an endless one because the database stops offering an
-# appointment after two failed attempts — not because the crontab has two lines.
+# 19:00 is the retry: a unique index excludes reminders already sent, and the
+# database stops offering an appointment after two failed attempts.
+# The quarter-hourly line sends cancellation messages for appointments called
+# off after their reminder went out; it stays inside the 09:00–20:00 send window.
 #
-# The quarter-hourly line sends the cancellation message for an appointment
-# called off after its reminder went out. Scheduled inside the quiet-hours
-# window since the function refuses to send outside it anyway.
-#
-# Türkiye has run on a fixed UTC+3 since 2016, so the server clock needs no
-# daylight-saving adjustment. On a UTC server, schedule 15:00 instead.
+# Türkiye is on fixed UTC+3 (no DST). On a UTC server, schedule 15:00 instead.
 
 set -Eeuo pipefail
 

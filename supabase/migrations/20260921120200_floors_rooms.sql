@@ -1,5 +1,5 @@
--- Floor and room structure. The admin edits it from Settings; because the app
--- will be sold to other clinics the layout is data-driven rather than fixed.
+-- Floor and room structure, edited by the admin from Settings. Data-driven so
+-- each clinic can have its own layout.
 
 create table public.floors (
   id uuid primary key default gen_random_uuid(),

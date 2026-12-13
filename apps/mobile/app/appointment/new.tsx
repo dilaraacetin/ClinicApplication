@@ -164,7 +164,6 @@ export default function NewAppointmentScreen() {
     <Screen>
       <ScreenHeader title="Yeni randevu" />
 
-      {/* Patient */}
       <Card>
         <Text style={styles.label}>Hasta</Text>
         <TextField
@@ -202,7 +201,6 @@ export default function NewAppointmentScreen() {
         {selectedPatient ? <PackageNotice patient={selectedPatient} /> : null}
       </Card>
 
-      {/* Therapist */}
       <Card>
         <Text style={styles.label}>Terapist</Text>
         <View style={styles.options}>
@@ -225,7 +223,6 @@ export default function NewAppointmentScreen() {
         </View>
       </Card>
 
-      {/* Room */}
       <Card>
         <Text style={styles.label}>Salon</Text>
         <View style={styles.options}>
@@ -248,7 +245,6 @@ export default function NewAppointmentScreen() {
         </View>
       </Card>
 
-      {/* Date and time */}
       <Card>
         <Text style={styles.label}>Tarih</Text>
         <View style={styles.dayRow}>
@@ -335,7 +331,6 @@ export default function NewAppointmentScreen() {
         </View>
       </Card>
 
-      {/* Recurrence */}
       <Card>
         <Text style={styles.label}>Tekrar</Text>
         <Text style={styles.hint}>

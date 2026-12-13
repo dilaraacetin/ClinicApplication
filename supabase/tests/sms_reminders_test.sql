@@ -1,11 +1,8 @@
 -- ===========================================================================
 -- SMS reminders (pgTAP)
 --
--- Run with:  supabase test db
---
--- The point of these tests is the privacy rule: a reminder may carry a name, a
--- time and the clinic name, and nothing else. Everything the edge function can
--- see comes from get_reminder_targets, so that is where the rule is tested.
+-- Privacy rule: a reminder carries a name, a time and the clinic name, nothing
+-- else. The edge function sees only get_reminder_targets, so the rule is tested there.
 -- ===========================================================================
 
 begin;
@@ -24,10 +21,8 @@ select is(public.mask_phone(null), '—', 'A missing number masks to a dash, not
 -- ---------------------------------------------------------------------------
 -- 2) get_reminder_targets returns only what a reminder may contain
 --
--- If someone adds diagnosis or therapist to the function later, this fails.
 -- ---------------------------------------------------------------------------
--- proargmodes 't' picks out the function's RETURNS TABLE columns, leaving the
--- p_date input argument behind.
+-- proargmodes 't' selects the RETURNS TABLE columns, not the p_date argument.
 select bag_eq(
   $$ select arg.name::text
      from pg_proc p
@@ -42,8 +37,7 @@ select bag_eq(
   'get_reminder_targets exposes no column beyond name, phone, time and clinic'
 );
 
--- `reminder_candidates` is where the eligibility rules now live, so it is the
--- surface a diagnosis could be added to. Guard it exactly like the one above.
+-- reminder_candidates holds the eligibility rules, so it is guarded the same way.
 select bag_eq(
   $$ select arg.name::text
      from pg_proc p
@@ -58,8 +52,7 @@ select bag_eq(
   'reminder_candidates exposes no column beyond name, phone, time and clinic'
 );
 
--- No client role may reach the internal candidate list. Asserted as the service
--- role, because the superuser this file otherwise runs as ignores grants.
+-- Asserted as service_role because the superuser running this file ignores grants.
 set local role service_role;
 
 select throws_ok(
@@ -98,14 +91,12 @@ update public.patients set sms_opt_out = false;
 -- ---------------------------------------------------------------------------
 -- 2c) The clinic allowance
 --
--- A runaway loop is what this exists to stop, so the test drives the limit down
--- rather than up: the cap has to bite, and it has to bite in a reported way.
+-- Guards against a runaway loop: the cap must bite, and be reported.
 -- ---------------------------------------------------------------------------
 create temp table eligible_today as
 select count(*)::int as n from public.get_reminder_targets(current_date);
 
--- Only the service role may move an allowance now (clinics_restrict_columns),
--- which is exactly how the billing side would do it.
+-- Only the service role may change an allowance (clinics_restrict_columns).
 set local role service_role;
 update public.clinics set sms_daily_limit = 1;
 reset role;
@@ -134,8 +125,7 @@ select is(
   'An allowance of zero sends nothing'
 );
 
--- A skipped message never reached the provider, so it cannot have cost
--- anything and must not consume the allowance.
+-- A skipped message never reached the provider, so it does not consume the allowance.
 set local role service_role;
 update public.clinics set sms_daily_limit = 100;
 reset role;
@@ -173,7 +163,6 @@ select is_empty(
   'Cancelled and completed appointments are never texted'
 );
 
--- A patient without a usable number cannot be reminded.
 create temp table reminder_before as
 select count(*)::int as n from public.get_reminder_targets(current_date);
 
@@ -207,7 +196,7 @@ select is(
   'An appointment already texted is not offered again'
 );
 
--- The unique index is what makes a double-fired cron run harmless.
+-- The unique index makes a double-fired cron run harmless.
 select throws_ok(
   $$ insert into public.sms_logs
        (clinic_id, appointment_id, patient_id, phone_masked, message, status)
@@ -220,7 +209,6 @@ select throws_ok(
   'A second successful send for the same appointment is rejected'
 );
 
--- A failed attempt does not block a retry.
 select lives_ok(
   $$ insert into public.sms_logs
        (clinic_id, appointment_id, patient_id, phone_masked, message, status, error)
@@ -282,9 +270,8 @@ select is_empty(
 -- ---------------------------------------------------------------------------
 -- 6) The retry budget: one more go, then stop
 --
--- A reminder that failed used to be dropped on the floor — the cron targets
--- tomorrow, so nothing looked at it again. It is now retried once, and after
--- that the problem is the account or the number, not the weather.
+-- A failed reminder is retried once; after that the problem is the account or
+-- the number, not a transient error.
 -- ---------------------------------------------------------------------------
 reset role;
 
@@ -354,8 +341,8 @@ select isnt_empty(
 -- ---------------------------------------------------------------------------
 -- 8) Cancellations
 --
--- Only for an appointment the patient was actually told about: a cancellation
--- must not be a clinic's first ever message to someone.
+-- Only for an appointment the patient was reminded of: a cancellation must not
+-- be the clinic's first message to someone.
 -- ---------------------------------------------------------------------------
 update public.appointments set status = 'cancelled'
 where id = 'aaaa0000-0000-0000-0000-00000000bee5';
@@ -366,7 +353,6 @@ select is_empty(
   'An appointment whose reminder never went out gets no cancellation message'
 );
 
--- Now give it a delivered reminder and cancel it.
 insert into public.appointments
   (id, clinic_id, patient_id, therapist_id, room_id, starts_at, ends_at, status)
 values ('aaaa0000-0000-0000-0000-00000000bee6',
@@ -390,7 +376,6 @@ select isnt_empty(
   'An appointment cancelled after its reminder earns a cancellation message'
 );
 
--- And once it has been told, it is not told again.
 insert into public.sms_logs
   (clinic_id, appointment_id, phone_masked, message, status, kind, provider)
 values ('c1111111-1111-1111-1111-111111111111',
@@ -406,10 +391,8 @@ select is_empty(
 -- ---------------------------------------------------------------------------
 -- 9) Delivery reports
 --
--- "The provider accepted it" and "the handset got it" are different facts, and
--- only the first one is known at send time. They live in different columns so
--- that learning the second cannot disturb the first — `status = 'sent'` is what
--- stops an appointment being texted twice.
+-- Provider acceptance (status) and handset delivery (delivery_status) are kept
+-- apart so a report cannot disturb `status = 'sent'`, which stops a second text.
 -- ---------------------------------------------------------------------------
 reset role;
 
@@ -426,8 +409,7 @@ select isnt_empty(
   'An accepted message with an id is queued for a delivery report'
 );
 
--- Asked too soon, every answer is "waiting"; the grace period keeps the API
--- call for when it can say something.
+-- Within the grace period every answer is "waiting", so it is not asked.
 reset role;
 update public.sms_logs set sent_at = now() where provider_message_id = '9988776655';
 set local role service_role;
@@ -469,11 +451,10 @@ select is_empty(
 );
 
 -- ---------------------------------------------------------------------------
--- 10) The clinic's own SMS account (Model B)
+-- 10) The clinic's own SMS account
 --
--- The password is the whole point. It belongs to the clinic, and this
--- application has no business being able to show it to anybody — including the
--- admin who typed it.
+-- The password belongs to the clinic; the app never shows it to anybody,
+-- including the admin who entered it.
 -- ---------------------------------------------------------------------------
 reset role;
 set local role authenticated;
@@ -490,8 +471,7 @@ select is(
   'The admin can see which account is configured'
 );
 
--- The table itself is readable by nobody: a SELECT would hand out the username
--- and the secret id for no good reason.
+-- The table is unreadable; a SELECT would expose the username and secret id.
 select throws_ok(
   $$ select 1 from public.clinic_sms_settings $$,
   '42501',
@@ -499,7 +479,6 @@ select throws_ok(
   'Not even an admin reads the credentials table directly'
 );
 
--- And the one function that decrypts is the sender's alone.
 select throws_ok(
   $$ select public.clinic_sms_config('c1111111-1111-1111-1111-111111111111') $$,
   '42501',
@@ -507,7 +486,6 @@ select throws_ok(
   'The app cannot decrypt the clinic''s SMS password'
 );
 
--- A therapist cannot set the clinic's billing account.
 reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000002","role":"authenticated"}';
@@ -519,7 +497,6 @@ select throws_ok(
   'A therapist cannot point the clinic''s SMS at another account'
 );
 
--- The sender, and only the sender, gets the password back.
 reset role;
 set local role service_role;
 
@@ -530,21 +507,14 @@ select is(
 );
 
 -- ---------------------------------------------------------------------------
--- 11) Rotating and deleting the account (findings B11 and B9)
---
--- Both of these paths were broken, and neither had a test, which is how they
--- stayed broken. B9 in particular had never run to completion even once.
+-- 11) Rotating and deleting the account
 -- ---------------------------------------------------------------------------
 reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}';
 
--- B11: a second save has to take the update branch. Before the per-clinic lock
--- in 20261106100000, two devices saving for the FIRST time could both find no
--- secret and both call vault.create_secret, and the loser saw a raw
--- `duplicate key value violates unique constraint "secrets_name_idx"`. The
--- single-session case asserted here is the half a test can reach; the race
--- itself is in supabase/tests/concurrency/.
+-- A second save takes the update branch. The concurrent first-save race is
+-- covered in supabase/tests/concurrency/.
 select lives_ok(
   $$ select public.set_clinic_sms_credentials('netgsm', 'klinik_api', 'YeniSifre456', 'DENGE') $$,
   'Saving the account again rotates the password instead of failing'
@@ -566,13 +536,8 @@ select is(
   'Rotating leaves one Vault entry, so an old password cannot linger'
 );
 
--- B9: the delete path. Until 20261106100000 this raised
--- `42702 column reference "secret" is ambiguous`, because the function's own
--- `secret` variable collided with vault.secrets.secret. It went unseen for two
--- reasons: no test called the function, and PL/pgSQL only parses a statement
--- when it first executes — the broken line sits inside `if secret is not null`,
--- so a clinic with no stored password ran the function happily. That is why
--- this test stores a password first.
+-- A password is stored first so the delete path runs its `if secret is not null`
+-- branch: PL/pgSQL only parses a statement when it first executes.
 reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}';

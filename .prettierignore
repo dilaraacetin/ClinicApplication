@@ -7,5 +7,5 @@ docs
 package-lock.json
 supabase/docker
 apps/mobile/src/lib/database.types.ts
-# Editor tooling state, not project source.
+# Editor tooling state
 .serena

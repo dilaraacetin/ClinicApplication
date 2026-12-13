@@ -6,8 +6,8 @@ import { useSession } from '@/features/auth/session';
 import { deepLinkOf } from './push';
 
 /**
- * Web has no push to follow, and `useLastNotificationResponse` is not available
- * there — so the hook lives in a child that is simply never rendered.
+ * `useLastNotificationResponse` is unavailable on web, so the hook lives in a
+ * child that is not rendered there.
  */
 export function NotificationRouter() {
   if (Platform.OS === 'web') return null;
@@ -15,14 +15,8 @@ export function NotificationRouter() {
 }
 
 /**
- * Takes the app to whatever a tapped push was about (docs/05 § 3).
- *
- * `useLastNotificationResponse` also returns the notification that launched a
- * cold start, which is the case that is easy to miss: the app was not running,
- * so there was no listener to hear the tap.
- *
- * Routing waits for a session. A push that arrives while signed out would
- * otherwise send the route guard and this component in opposite directions.
+ * Opens the route of a tapped push, including the one that cold-started the
+ * app. Waits for a session so it does not fight the auth route guard.
  */
 function NativeNotificationRouter() {
   const router = useRouter();
@@ -33,8 +27,7 @@ function NativeNotificationRouter() {
   useEffect(() => {
     if (!response || isLoading || !session) return;
 
-    // The same response is re-delivered on every render; acting once is the
-    // difference between opening a screen and opening it repeatedly.
+    // The same response is re-delivered on every render; act on it once.
     const id = response.notification.request.identifier;
     if (handled.current === id) return;
 
