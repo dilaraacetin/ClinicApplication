@@ -1,14 +1,8 @@
 /**
- * Push registration and routing (docs/05 § 3).
- *
- * What arrives in a push is a generic sentence and a route — never a patient's
- * name, because the message passes through Apple's and Google's servers. The
- * app's job on receiving one is therefore simply to open the right screen; the
- * detail is fetched from our own server once it gets there.
- *
- * Push is optional throughout. Permission refused, no EAS project configured,
- * a simulator, Expo Go — in every case registration quietly does nothing and
- * the notification centre still works (docs/05 § 4, criterion 5).
+ * Push registration and routing. A push carries only a generic sentence and a
+ * route, never patient data, because it passes through Apple's and Google's
+ * servers; the screen fetches the details. Push is optional: without permission,
+ * an EAS project or a real device, registration does nothing.
  */
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
@@ -26,10 +20,8 @@ const TOKEN_KEY = 'klinik.push.token';
 const ASKED_KEY = 'klinik.push.asked';
 
 /**
- * A notification arriving while the app is open belongs in the tray too.
- *
- * Skipped on web, which has no notification tray to put it in — and where
- * throwing here would take the whole app down, since this runs at import time.
+ * Show notifications that arrive while the app is open. Skipped on web, where
+ * this would throw at import time.
  */
 if (Platform.OS !== 'web') {
   Notifications.setNotificationHandler({
@@ -56,17 +48,13 @@ export async function rememberAsked(): Promise<void> {
 }
 
 /**
- * Asks the OS, then stores the token.
- *
- * Returns false for every reason registration cannot happen — refused, no
- * hardware, no project id — because the caller treats them all the same way:
- * carry on without push.
+ * Asks the OS for permission, then stores the token. Returns false whenever
+ * registration cannot happen; the caller carries on without push either way.
  */
 export async function registerForPush(): Promise<boolean> {
   await rememberAsked();
 
-  // A simulator has no push hardware, and Expo Go on SDK 53+ cannot receive
-  // remote notifications at all. Neither is an error worth reporting.
+  // Simulators and Expo Go (SDK 53+) cannot receive remote notifications.
   if (!Device.isDevice) return false;
 
   const id = projectId();
@@ -99,8 +87,8 @@ export async function registerForPush(): Promise<boolean> {
   const userId = userData.user?.id;
   if (!userId) return false;
 
-  // The token is unique, and a device handed to a new colleague must follow
-  // the account signed in on it — so the conflict target is the token itself.
+  // Conflict on the token, so a device handed to a colleague follows the
+  // account now signed in on it.
   const { error } = await supabase.from('device_tokens').upsert(
     {
       user_id: userId,
@@ -118,17 +106,15 @@ export async function registerForPush(): Promise<boolean> {
 }
 
 /**
- * Drops this device's token on sign-out.
- *
- * Without it the next person to sign in on the same tablet would keep getting
- * the previous account's pushes (docs/05 § 4, criterion 6).
+ * Drops this device's token on sign-out, so the next person on a shared tablet
+ * does not receive the previous account's pushes.
  */
 export async function unregisterPush(): Promise<void> {
   const token = await secureStorage.getItem(TOKEN_KEY);
   if (!token) return;
 
-  // Best effort: RLS deletes it only while the session is still alive, which is
-  // why this runs before signOut.
+  // Best effort. RLS allows the delete only while the session is alive, so this
+  // must run before signOut.
   await supabase.from('device_tokens').delete().eq('expo_push_token', token);
   await secureStorage.removeItem(TOKEN_KEY);
 }

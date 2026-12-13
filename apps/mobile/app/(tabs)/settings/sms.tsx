@@ -14,11 +14,8 @@ import { formatDateTime } from '@/lib/format';
 import { colors, spacing, typography } from '@/lib/theme';
 
 /**
- * Settings > SMS (docs/01-BACKEND.md § 6).
- *
- * Three things an admin needs and had nowhere to see: how much of the month's
- * allowance is gone, whose account is paying, and what actually went out.
- * The failure notification points here.
+ * Settings > SMS: how much of the month's allowance is used, which account
+ * pays, and what was sent. The SMS failure notification links here.
  */
 export default function SmsScreen() {
   const { isAdmin } = useSession();
@@ -45,7 +42,6 @@ export default function SmsScreen() {
     <Screen safeAreaBottom={false}>
       <ScreenHeader title="SMS" subtitle="Kontör, hesap ve gönderim kaydı" subtitleBelow />
 
-      {/* Allowance */}
       <Text style={styles.sectionTitle}>KONTÖR</Text>
       <Card>
         {usage.isPending ? (
@@ -64,7 +60,6 @@ export default function SmsScreen() {
         </Text>
       </Card>
 
-      {/* Which account pays */}
       <Text style={styles.sectionTitle}>SMS HESABI</Text>
       <Card>
         {account.isPending ? (
@@ -113,7 +108,6 @@ export default function SmsScreen() {
         </Pressable>
       </Card>
 
-      {/* What went out */}
       <Text style={styles.sectionTitle}>SON GÖNDERİMLER</Text>
       {logs.isPending ? (
         <SkeletonList rows={4} rowHeight={72} />
@@ -157,17 +151,16 @@ function Quota({ label, used, limit }: Readonly<{ label: string; used: number; l
 }
 
 function LogRow({ entry, last }: Readonly<{ entry: SmsLogEntry; last: boolean }>) {
-  // `status` is what we did; `delivery_status` is what the network said. A
-  // message the provider accepted but never delivered is the case this screen
-  // exists to make visible, so the delivery answer wins the badge when there
-  // is one.
+  // `status` is the app's outcome; `delivery_status` is the network's report.
+  // Accepted-but-undelivered is what this screen exists to surface, so the
+  // delivery status wins the badge when present.
   const badge =
     entry.status === 'failed'
       ? { label: 'Gönderilemedi', variant: 'danger' as const }
       : entry.status === 'skipped'
         ? { label: 'Atlandı', variant: 'neutral' as const }
-        : // A row the sender has taken but not yet resolved. It must not read as
-          // 'Gönderildi': whether the message left is exactly what is unknown.
+        : // Claimed by the sender but not resolved; whether it left is unknown,
+          // so it must not read as 'Gönderildi'.
           entry.status === 'pending'
           ? { label: 'Gönderiliyor', variant: 'warning' as const }
           : entry.deliveryStatus === 'undelivered'

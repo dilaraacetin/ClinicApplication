@@ -1,9 +1,5 @@
 -- ===========================================================================
 -- Patient timeline, measurements and report export (pgTAP)
---
--- Run with:  supabase test db
---
--- Written against the acceptance criteria in docs/03-TIMELINE-PDF.md § 5.
 -- ===========================================================================
 
 begin;
@@ -43,7 +39,6 @@ select lives_ok(
   'A well-formed measurement is accepted'
 );
 
--- Measurements are patient data, so a write is audited like any other.
 select isnt_empty(
   $$ select 1 from public.audit_logs
      where entity = 'patient_measurements' and action = 'insert' $$,
@@ -80,7 +75,6 @@ select is(
   'Events come back newest first, with no ordering gaps'
 );
 
--- Same-day measurements are one event, not three rows pushing the history down.
 select cmp_ok(
   (select max(jsonb_array_length(payload -> 'items'))::int
    from public.get_patient_timeline('11110000-0000-0000-0000-000000000001')
@@ -90,7 +84,6 @@ select cmp_ok(
   'Measurements taken on the same day are grouped into one event'
 );
 
--- The card shows an opening line, not the whole note.
 select cmp_ok(
   (select length(payload ->> 'subjective')
    from public.get_patient_timeline('11110000-0000-0000-0000-000000000001')
@@ -112,9 +105,7 @@ select isnt_empty(
 -- ---------------------------------------------------------------------------
 -- 3) Viewing the timeline is audited
 --
--- The counts below are deltas, not totals: a development database that has
--- been clicked through already carries audit rows, and the test must not
--- depend on how many.
+-- Counts are deltas: a used development database already has audit rows.
 -- ---------------------------------------------------------------------------
 create temp table audit_before as
 select
@@ -162,8 +153,8 @@ select is(
 -- ---------------------------------------------------------------------------
 -- 4b) Patient and report numbering
 --
--- The printed report identifies the patient as "2026-0184" and the export
--- itself as "2026-0184-R07", so both have to be stable and sequential.
+-- The printed report identifies the patient as "2026-0184" and the export as
+-- "2026-0184-R07", so both must be stable and sequential.
 -- ---------------------------------------------------------------------------
 select matches(
   public.patient_display_no('11110000-0000-0000-0000-000000000001'),
@@ -171,7 +162,6 @@ select matches(
   'patient_display_no reads as year-number, zero padded'
 );
 
--- The first patient in the seed is number 1, not a random value.
 select is(
   (select patient_number from public.patients
    where id = '11110000-0000-0000-0000-000000000001'),
@@ -179,9 +169,8 @@ select is(
   'The first registered patient carries number 1'
 );
 
--- Two exports of the same patient are R-numbered in order. Three exports have
--- already been logged above (one here, two by earlier sections), so this asks
--- only that the number moves.
+-- Earlier sections already logged exports, so this only asks that the
+-- number increases.
 select matches(
   public.log_patient_export('11110000-0000-0000-0000-000000000001', false),
   '^[0-9]{4}-[0-9]{4}-R[0-9]{2}$',
@@ -197,8 +186,7 @@ select cmp_ok(
   'Each export of the same patient gets a higher report number than the last'
 );
 
--- Numbering is per clinic: a second clinic starts again at 1 rather than
--- continuing the first clinic's run.
+-- Numbering is per clinic.
 reset role;
 
 insert into public.clinics (id, name) values
@@ -268,15 +256,11 @@ select throws_ok(
 );
 
 -- ---------------------------------------------------------------------------
--- A measurement is signed by whoever took it (finding B13-a)
+-- A measurement is signed by whoever took it
 --
--- recorded_by came straight from the request, so a therapist could file a
--- measurement under reception's name. That is not only a wrong byline:
--- patient_measurements_update keys on recorded_by, so it handed the right to
--- edit the row to somebody who never took it.
---
--- The honest client already sends its own id, so stamping changes nothing for
--- the app and removes the choice from a crafted request.
+-- recorded_by is stamped from the session, not the request:
+-- patient_measurements_update keys on it, so a forged value would hand edit
+-- rights to someone else.
 -- ---------------------------------------------------------------------------
 reset role;
 set local role authenticated;
@@ -286,7 +270,7 @@ insert into public.patient_measurements (clinic_id, patient_id, kind, value, uni
 values ('c1111111-1111-1111-1111-111111111111',
         '11110000-0000-0000-0000-000000000013',
         'pain_score', 4, '0-10',
-        -- Reception's id, deliberately. Before the stamp this was accepted.
+        -- Reception's id, deliberately; the stamp must override it.
         'b0000000-0000-0000-0000-000000000006');
 
 select is(

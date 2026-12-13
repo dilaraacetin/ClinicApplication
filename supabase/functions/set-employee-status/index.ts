@@ -1,17 +1,10 @@
 /**
- * set-employee-status — retires a colleague, or brings one back (docs/04 § 2).
+ * set-employee-status — retires a colleague, or brings one back.
  *
- * Two things have to happen together and only one of them is a database write:
- * the profile is marked inactive, and the auth user is banned so the account
- * cannot sign in. A direct UPDATE from the app would do the first and silently
- * skip the second, which is why `profiles_guard_active_column` refuses it and
- * this is the only way through.
- *
- * The account is never deleted. Session notes, overtime and the audit trail
- * stay exactly as they are.
- *
- * Future appointments are deliberately NOT cancelled; the count comes back so
- * the manager can move them to another therapist on purpose.
+ * Marks the profile inactive and bans the auth user together; a direct UPDATE
+ * would skip the ban, so `profiles_guard_active_column` refuses it. Nothing is
+ * deleted, and future appointments are not cancelled: their count is returned
+ * so the manager can reassign them.
  *
  * Invoke:
  *   POST /functions/v1/set-employee-status
@@ -20,8 +13,7 @@
  */
 import { HttpError, handle, json, requireAdmin } from '../_shared/admin.ts';
 
-// Long enough to be permanent in practice, and reversible — a ban is lifted by
-// setting it to 'none', which is what reactivation does.
+// Effectively permanent; reactivation lifts it with 'none'.
 const BAN_DURATION = '876000h';
 
 Deno.serve((request) =>
@@ -40,9 +32,8 @@ Deno.serve((request) =>
       throw new HttpError(400, 'Eksik parametre.');
     }
 
-    // Every rule — not yourself, not the last admin, same clinic — is checked
-    // in here, and the audit entry is written in the same transaction as the
-    // change.
+    // Checks the rules (not yourself, not the last admin, same clinic) and
+    // writes the audit entry in the same transaction.
     const { data, error } = await admin.rpc('admin_set_employee_status', {
       p_actor: actorId,
       p_profile_id: payload.profile_id,
@@ -59,8 +50,8 @@ Deno.serve((request) =>
     });
 
     if (banError) {
-      // The profile says inactive but the account could still sign in — the one
-      // outcome worse than failing outright. Put the profile back and report it.
+      // An inactive profile whose account can still sign in is worse than
+      // failing, so the profile change is reverted.
       await admin.rpc('admin_set_employee_status', {
         p_actor: actorId,
         p_profile_id: payload.profile_id,

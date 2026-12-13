@@ -11,15 +11,11 @@ type ScreenProps = {
   /** Extra room at the bottom for floating UI, such as a FAB. */
   bottomInset?: number;
   /**
-   * Set false inside the tab navigator. There the scene already ends above the
-   * tab bar and the bar itself covers the home indicator, so adding the inset
-   * again reserves a band of dead space at the bottom of every tab screen.
+   * Set false inside the tab navigator: the tab bar already covers the home
+   * indicator, so the inset would add dead space.
    */
   safeAreaBottom?: boolean;
-  /**
-   * Drops the off-white background so whatever the screen paints behind the
-   * shell stays visible — the login screen's decoration.
-   */
+  /** Drops the background so a decoration behind the shell (login screen) shows through. */
   transparent?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
 };

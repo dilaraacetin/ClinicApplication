@@ -1,12 +1,8 @@
 -- ===========================================================================
--- Notifications (pgTAP) — docs/05 § 4
+-- Notifications (pgTAP)
 --
--- Run with:  supabase test db
---
--- The first section is the one that matters most. A push leaves Türkiye, so
--- the acceptance criterion is that no push can ever carry a patient's name.
--- That is a structural property of the schema, and these tests read the whole
--- catalogue to check it rather than trusting a convention.
+-- A push leaves Türkiye, so no push may ever carry a patient's name. Section 1
+-- checks this against the whole catalogue rather than trusting a convention.
 -- ===========================================================================
 
 begin;
@@ -19,24 +15,20 @@ select plan(28);
 -- 1) Nothing personal can reach a push
 -- ---------------------------------------------------------------------------
 
--- Every type the triggers can produce has a sentence of its own, so the sender
--- never has to compose one.
+-- Every type has fixed push text, so the sender never composes one.
 select is_empty(
   $$ select type from public.notification_types
      where push_body is null or btrim(push_body) = '' or btrim(push_title) = '' $$,
   'Every notification type carries its own fixed push text'
 );
 
--- A placeholder would mean the sentence is a template someone fills in, which
--- is exactly the door this design closes.
+-- A placeholder would make the push text a template filled with data.
 select is_empty(
   $$ select type from public.notification_types
      where push_body like '%\%%' or push_body like '%{%' or push_body like '%$%' $$,
   'No push sentence is a template waiting to be filled with data'
 );
 
--- The strongest form of the rule: no patient in the database appears in any
--- push sentence.
 select is_empty(
   $$ select t.type from public.notification_types t
      join public.patients p on t.push_body ilike '%' || p.full_name || '%'
@@ -44,8 +36,8 @@ select is_empty(
   'No patient name appears anywhere in the push catalogue'
 );
 
--- The queue the sender reads hands over the generic text and the identifiers,
--- and deliberately does NOT hand over the detailed title and body.
+-- The sender's queue exposes the generic text and identifiers, not the
+-- detailed title and body.
 select bag_eq(
   $$ select parameter_name::text
      from information_schema.parameters
@@ -57,7 +49,6 @@ select bag_eq(
   'The push queue exposes no column that could carry a patient name'
 );
 
--- The in-app copy is a different thing from the push, and says more.
 select isnt_empty(
   $$ select 1 from public.notifications n
      join public.notification_types t on t.type = n.type
@@ -75,7 +66,6 @@ select
   (select count(*) from public.notifications
    where recipient_id = 'b0000000-0000-0000-0000-000000000001') as admin;
 
--- Booking for a therapist tells them about it.
 insert into public.appointments
   (clinic_id, patient_id, therapist_id, room_id, starts_at, ends_at, created_by)
 values ('c1111111-1111-1111-1111-111111111111',
@@ -95,8 +85,7 @@ select is(
   'A therapist is told when a receptionist books them a session'
 );
 
--- …and the body carries the patient's name, which is the whole reason the
--- centre exists separately from the push.
+-- The in-app body may name the patient; the push may not.
 select isnt_empty(
   $$ select 1 from public.notifications
      where type = 'appointment_assigned'
@@ -105,7 +94,6 @@ select isnt_empty(
   'The in-app notification names the patient'
 );
 
--- A therapist booking their own slot is not told about their own decision.
 insert into public.appointments
   (clinic_id, patient_id, therapist_id, room_id, starts_at, ends_at, created_by)
 values ('c1111111-1111-1111-1111-111111111111',
@@ -124,7 +112,6 @@ select is_empty(
   'A therapist who books their own session is not notified about it'
 );
 
--- Moving it tells them again, as a change this time.
 update public.appointments
 set starts_at = starts_at + interval '1 hour', ends_at = ends_at + interval '1 hour'
 where therapist_id = 'b0000000-0000-0000-0000-000000000002'
@@ -137,7 +124,6 @@ select isnt_empty(
   'Moving an appointment tells its therapist'
 );
 
--- Cancelling is the admin's business.
 update public.appointments
 set status = 'cancelled', cancelled_reason = 'Hasta bildirdi'
 where therapist_id = 'b0000000-0000-0000-0000-000000000002'
@@ -150,7 +136,6 @@ select isnt_empty(
   'Cancelling an appointment tells the admin'
 );
 
--- Overtime: the admin hears about the request, the therapist about the answer.
 insert into public.overtime_records (clinic_id, therapist_id, work_date, minutes)
 values ('c1111111-1111-1111-1111-111111111111',
         'b0000000-0000-0000-0000-000000000002', current_date, 90);
@@ -162,10 +147,7 @@ select isnt_empty(
   'A new overtime record asks the admin to approve it'
 );
 
--- As an admin, because that is who approves overtime. This used to work from
--- a bare connection only because is_admin() answered NULL for a caller with no
--- profile, which made `not is_admin()` NULL and the guard skip itself
--- (finding B16). It answers false now, so the guard applies here too.
+-- Approve as an admin: the approval guard refuses a caller with no profile.
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}';
 
@@ -182,7 +164,7 @@ select isnt_empty(
 );
 
 -- ---------------------------------------------------------------------------
--- 3) Preferences: off means nothing is produced at all (criterion 3)
+-- 3) Preferences: off means nothing is produced at all
 -- ---------------------------------------------------------------------------
 insert into public.notification_preferences (profile_id, type, enabled)
 values ('b0000000-0000-0000-0000-000000000004', 'appointment_assigned', false);
@@ -206,12 +188,11 @@ select is_empty(
 );
 
 -- ---------------------------------------------------------------------------
--- 4) The note reminder (criterion 4)
+-- 4) The note reminder
 -- ---------------------------------------------------------------------------
 set local role service_role;
 
--- The seed leaves sessions whose notes were never written, so the first run has
--- work to do…
+-- The seed has sessions without notes, so the first run has work to do.
 select cmp_ok(
   (select public.generate_note_reminders()),
   '>',
@@ -219,14 +200,13 @@ select cmp_ok(
   'Sessions past their two hours without a note are chased'
 );
 
--- …and the second must find nothing, or the therapist is nagged once a tick.
+-- A second run must find nothing, or the therapist is nagged every tick.
 select is(
   (select public.generate_note_reminders()),
   0,
   'A second run produces no duplicate note reminders'
 );
 
--- A session whose note was written is not chased.
 select is_empty(
   $$ select 1 from public.notifications n
      join public.session_notes s
@@ -252,7 +232,7 @@ select is(
 reset role;
 
 -- ---------------------------------------------------------------------------
--- 5) Only the recipient reads their own notifications (criterion 2)
+-- 5) Only the recipient reads their own notifications
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000002","role":"authenticated"}';
@@ -293,11 +273,9 @@ select throws_ok(
   'A recipient cannot rewrite what a notification says'
 );
 
--- The guard names what may change rather than what may not, so a column added
--- later is refused without anyone having to remember it. These two are the
--- reason: `pushed_at` was editable until 20261106120000, which let a recipient
--- mark their own notification as already pushed and never receive it, and
--- `claimed_at` would have been the same mistake a second time.
+-- The guard allowlists what may change, so new columns are refused by default.
+-- An editable `pushed_at` or `claimed_at` would let a recipient suppress their
+-- own push.
 select throws_ok(
   $$ update public.notifications set pushed_at = now()
      where recipient_id = 'b0000000-0000-0000-0000-000000000002' $$,
@@ -315,7 +293,7 @@ select throws_ok(
 );
 
 -- ---------------------------------------------------------------------------
--- 6) Device tokens belong to the device they were issued on (criterion 6)
+-- 6) Device tokens belong to the device they were issued on
 -- ---------------------------------------------------------------------------
 select lives_ok(
   $$ insert into public.device_tokens (user_id, expo_push_token, platform)

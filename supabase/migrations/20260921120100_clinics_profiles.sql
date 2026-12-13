@@ -3,8 +3,7 @@
 create table public.clinics (
   id uuid primary key default gen_random_uuid(),
   name text not null,
-  -- For the multi-clinic sales model: working-hour and overtime calculations
-  -- happen in this time zone. In the first release every clinic is in Türkiye.
+  -- Working-hour and overtime calculations use this time zone.
   timezone text not null default 'Europe/Istanbul',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -40,13 +39,8 @@ create trigger profiles_set_updated_at
 -- ---------------------------------------------------------------------------
 -- RLS helpers
 --
--- These functions are called from inside the RLS policies and read the profiles
--- table. They MUST be `security definer`: otherwise the policy on profiles would
--- call itself and recurse infinitely.
---
--- NAMING NOTE: docs/01-BACKEND.md § 3 calls this function `current_role()`, but
--- `current_role` is a reserved keyword in PostgreSQL and cannot be used as a
--- function name. It was renamed to `current_profile_role()`.
+-- Called from inside RLS policies and read profiles, so they must be
+-- `security definer`; otherwise the policy on profiles would recurse.
 -- ---------------------------------------------------------------------------
 
 create or replace function public.current_profile()
@@ -118,4 +112,4 @@ as $$
 $$;
 
 comment on function public.current_profile_role() is
-  'The signed-in user''s role. This is current_role() from docs/01-BACKEND.md, renamed because current_role is a reserved keyword.';
+  'The signed-in user''s role. Not named current_role() because current_role is a reserved keyword.';

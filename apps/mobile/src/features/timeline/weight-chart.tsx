@@ -11,11 +11,8 @@ const PADDING = 8;
 type Point = { measuredAt: string; value: number };
 
 /**
- * Weight over time. It appears only once there are three readings — two points
- * are a line, not a trend, and the card should not imply one.
- *
- * A single series, so no legend: the card's own title names it, and only the
- * two endpoints are labelled rather than every point.
+ * Weight over time, shown from three readings up (two points do not make a
+ * trend). A single series, so no legend; only the endpoints are labelled.
  */
 export function WeightChart({ points }: Readonly<{ points: Point[] }>) {
   const [width, setWidth] = useState(0);
@@ -29,7 +26,7 @@ export function WeightChart({ points }: Readonly<{ points: Point[] }>) {
   const values = points.map((point) => point.value);
   const min = Math.min(...values);
   const max = Math.max(...values);
-  // A flat series would divide by zero; give it a band so the line sits mid-height.
+  // Avoids dividing by zero for a flat series.
   const span = max - min || 1;
 
   const x = (index: number) =>
@@ -39,7 +36,7 @@ export function WeightChart({ points }: Readonly<{ points: Point[] }>) {
   const line = points
     .map((point, index) => `${index === 0 ? 'M' : 'L'} ${x(index)} ${y(point.value)}`)
     .join(' ');
-  // A soft fill under the line gives the trend some weight without another colour.
+  // Soft fill under the line.
   const area = `${line} L ${x(points.length - 1)} ${CHART_HEIGHT} L ${x(0)} ${CHART_HEIGHT} Z`;
 
   const first = points[0]!;

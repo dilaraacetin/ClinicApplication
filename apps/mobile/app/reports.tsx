@@ -42,8 +42,8 @@ export default function ReportsScreen() {
   const summary = useRevenueSummary(from, to, { enabled: isAdmin });
   const monthly = useMonthlyRevenue(6, { enabled: isAdmin });
 
-  // Reports are an admin module (docs/00-PROJE-GENEL.md § 3); RLS would also
-  // starve the figures for other roles, but the screen should say why.
+  // Reports are admin-only. RLS would also return nothing to other roles, but
+  // the screen should say why.
   if (!isAdmin) {
     return (
       <Screen>
@@ -125,8 +125,7 @@ export default function ReportsScreen() {
             />
           </View>
 
-          {/* Collection rate is the figure an owner reaches for next: of
-              everything billed, how much has actually come in. */}
+          {/* Collection rate: of everything billed, how much has come in. */}
           <Card>
             <Text style={styles.cardTitle}>Tahsilat oranı</Text>
             <CollectionRate

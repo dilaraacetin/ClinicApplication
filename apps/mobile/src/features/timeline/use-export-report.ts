@@ -1,13 +1,7 @@
 /**
- * PDF export (docs/03-TIMELINE-PDF.md § 4).
- *
- * The audit entry is written FIRST. If `log_patient_export` fails — no session,
- * no access to the patient, or the wrong role — nothing is generated. An
- * unlogged export of a patient's whole history is exactly what the audit trail
- * exists to prevent.
- *
- * The file is produced on the device and handed to the system share sheet; it
- * is never uploaded.
+ * PDF export. The audit entry is written first: if `log_patient_export` fails,
+ * nothing is generated, so no export goes unlogged. The file is produced on the
+ * device and handed to the share sheet, never uploaded.
  */
 import { useMutation } from '@tanstack/react-query';
 import * as Print from 'expo-print';
@@ -25,9 +19,8 @@ export class ExportBlockedError extends Error {
 export function useExportReport(patientId: string) {
   return useMutation({
     mutationFn: async ({ data, options }: { data: ReportData; options: ReportOptions }) => {
-      // The call also hands back this export's own number ("2026-0184-R07"),
-      // which the report prints — so the number on the paper is the one in the
-      // audit log, not something the client made up.
+      // Returns the export number ("2026-0184-R07") printed on the report, so
+      // the paper matches the audit log.
       const { data: reportNo, error } = await supabase.rpc('log_patient_export', {
         p_patient_id: patientId,
         p_include_financials: options.includeFinancials,

@@ -6,12 +6,8 @@ import { roleLabels } from '@/lib/labels';
 import { colors, spacing, typography } from '@/lib/theme';
 
 /**
- * What each role can reach (docs/04 § 3.1).
- *
- * This screen no longer changes anything. Assigning a role belongs to the
- * person it applies to, so it moved to the employee's own page; what is left
- * here is the reference the manager checks before deciding which role to give
- * someone — and a statement of where the rules actually live.
+ * Read-only reference of what each role can reach. Roles are assigned on the
+ * employee's own page; access is enforced in the database.
  */
 const ROLES: Role[] = ['admin', 'therapist', 'receptionist'];
 

@@ -1,18 +1,11 @@
 /**
- * Lightweight icon set — simple stroke icons drawn with react-native-svg
- * instead of pulling in a heavy icon package. 24x24 box; takes a `color` prop
- * rather than relying on currentColor.
- *
- * Every icon keeps the same 1.8 stroke so they sit together at one weight.
+ * Stroke icons drawn with react-native-svg instead of an icon package: 24x24
+ * box, a uniform 1.8 stroke, and an explicit `color` prop rather than currentColor.
  */
 import Svg, { Circle, Path } from 'react-native-svg';
 /**
- * A colour string, not React Native's ColorValue.
- *
- * ColorValue also admits null and an opaque platform integer, neither of which
- * react-native-svg's stroke accepts. Every icon in the app is given a hex
- * string from the theme, so the prop says that rather than each <Path> having
- * to narrow it.
+ * A colour string rather than ColorValue, which also admits null and platform
+ * integers that react-native-svg's stroke does not accept.
  */
 type IconColor = string;
 
@@ -88,8 +81,7 @@ const paths: Record<IconName, string[]> = {
   send: ['M21 3L10.5 13.5', 'M21 3l-6.8 18-3.7-7.5L3 9.8 21 3z'],
   mail: ['M3 6h18v12H3z', 'M3 7l9 6 9-6'],
   eye: ['M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z'],
-  // A struck-through eye: the same shape with a slash, so the two toggle states
-  // read as one control rather than two different icons.
+  // The eye with a slash, so both toggle states read as one control.
   eyeOff: ['M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z', 'M4 20L20 4'],
   keypad: [],
   leaf: ['M19 5c0 8-5.5 13-13 13 0-8 5.5-13 13-13z', 'M6 18c4-4 7-6 10-7'],

@@ -9,9 +9,8 @@ Sample data for the development environment, applied in file-name order during
 | `02_patients_and_packages.sql`  | 20 patients, purchased packages, payments                                                            |
 | `03_appointments_and_notes.sql` | 18 appointments spread across today, SOAP notes, 2 pending overtime records                          |
 
-The data matches the design mockups — for example Ayşe Yılmaz / lumbar disc
-herniation / 4-of-10 package / −₺1.200 debt. Every state the screens can show
-is represented: 7 patients in debt, 5 with a package running out, 1 with an
+The showcase patient is Ayşe Yılmaz (lumbar disc herniation, 4-of-10 package,
+−₺1.200 debt). Every state the screens can show is represented: 7 patients in debt, 5 with a package running out, 1 with an
 exhausted package, 1 cancelled appointment, 1 note signed by a substitute
 therapist and 1 draft note.
 

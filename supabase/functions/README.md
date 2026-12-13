@@ -15,42 +15,31 @@ deno check **/*.ts
 deno lint
 ```
 
-Both run in CI. They did not until 9 November 2026, which made these files the
-only code in the repository that nothing typechecked: the mobile job's `tsc`
-knows nothing about Deno, so a type error in the sender would have reached
-production unnoticed.
+Both run in CI; the mobile job's `tsc` does not cover Deno code.
 
-**Formatting belongs to Prettier, not `deno fmt`.** The repository's root
-Prettier config covers `supabase/functions/**/*.ts` along with everything else,
-and these files pass it. `deno fmt` disagrees with Prettier on several of them,
-so running it would reformat working code into a state the repository's own
-`npm run format` then rejects. There is deliberately no `fmt` block in
-`deno.json` and no `deno fmt` step in CI.
+**Formatting belongs to Prettier, not `deno fmt`.** The root Prettier config
+covers `supabase/functions/**/*.ts`, and `deno fmt` disagrees with it on several
+files. There is deliberately no `fmt` block in `deno.json` and no `deno fmt`
+step in CI.
 
 ## send-reminders
 
-The clinic's outgoing SMS — two jobs that are the same job with a different
-list and a different sentence.
+The clinic's outgoing SMS.
 
 | Mode                       | What it sends                                             | When                           |
 | -------------------------- | --------------------------------------------------------- | ------------------------------ |
 | reminders (default)        | Tomorrow's patients, their appointment time               | 18:00, and 19:00 for the retry |
 | `{"mode":"cancellations"}` | An appointment called off **after** its reminder went out | every 15 minutes, 09:00–19:00  |
 
-A cancellation only goes to someone who was told about the appointment in the
-first place. Otherwise the clinic's first ever message to a patient would be a
-cancellation, and the message carries no name — a number that has changed hands
-should not hand a stranger a patient's name along with their appointment.
+A cancellation only goes to someone who received the reminder. It carries no
+name, so a number that has changed hands does not reveal a patient's name.
 
 ### When a send fails
 
-Failures used to be written to a table nobody reads. Now:
-
 - the appointment is offered once more — the 19:00 run picks up exactly the
   failures, because a delivered reminder is excluded by a unique index;
-- after **two** failed attempts it is given up on. One retry is a flaky
-  network; three is an empty credit balance, and sending again buys the same
-  error;
+- after **two** failed attempts it is given up on; a second retry would mostly
+  hit the same error (e.g. an empty credit balance);
 - the clinic's admins get a notification (`sms_failed`) carrying the count and
   the provider's own error — one per clinic per day, because when the account
   runs dry every message fails at once.
@@ -98,13 +87,12 @@ Set on the server, in `supabase/docker/.env`:
 | `KLINIK_SMS_SENDER`                           | Registered sender title (11 characters max)            |
 | `KLINIK_TIMEZONE`                             | Which day "tomorrow" is; defaults to `Europe/Istanbul` |
 
-The `KLINIK_` prefix is not decoration. Upstream's `.env.example` already uses
-`SMS_PROVIDER` for GoTrue's phone-OTP provider, so the old names were one
-careless edit away from the two configurations reading each other.
+The `KLINIK_` prefix avoids upstream's `SMS_PROVIDER`, which configures
+GoTrue's phone-OTP provider.
 
 These variables reach the container through `docker-compose.klinikapp.yml`.
-Upstream's `functions` service does not pass them, and the symptom of leaving
-that alone is quiet: the sender falls through to dry-run and reports success.
+Upstream's `functions` service does not pass them; without that layer the
+sender silently falls back to dry-run.
 
 **The default sends nothing.** A provider has to be chosen deliberately, so a
 half-configured deployment cannot text real patients by accident. A dry run
@@ -126,7 +114,7 @@ server's and not one environment variable — so a second clinic in another zone
 stays correct.
 
 Only Turkish providers are used: the message carries a name and a phone number,
-so it must not leave the country (docs/00-PROJE-GENEL.md § 2).
+so under KVKK it must not leave the country.
 
 ### Sending once
 
@@ -145,7 +133,7 @@ client, because rows arrive under the service role.
 
 ## invite-employee / set-employee-status
 
-Team management (docs/04). Both are called by the app with the **admin's own
+Team management. Both are called by the app with the **admin's own
 access token**, not the service role key — the key never leaves the server.
 
 ```bash
@@ -201,7 +189,7 @@ the function returns how many there are so the manager can reassign them.
 
 ## send-notifications
 
-Turns the rows in `notifications` into pushes (docs/05). Called by
+Turns the rows in `notifications` into pushes. Called by
 `supabase/cron/send-notifications.sh` — every minute to drain, and on a
 schedule for each generator.
 
@@ -225,8 +213,7 @@ curl -X POST http://127.0.0.1:54321/functions/v1/send-notifications \
 A push goes through APNs and FCM, which are not in Türkiye. So the message may
 carry no patient name, no diagnosis, nothing personal.
 
-That is enforced by the shape of the code, not by remembering it:
-`pending_push_notifications` does not return the notification's `title` or
+That is enforced structurally: `pending_push_notifications` does not return the notification's `title` or
 `body`, so this function never holds the detailed text at all. What it sends is
 `notification_types.push_body` — one fixed sentence per type — plus a route and
 a row id in `data`. `supabase/tests/notifications_test.sql` reads the whole
@@ -252,9 +239,8 @@ answer differently.
 stop a loop, not to manage spend — a full day is about twenty reminders.
 
 The cap is applied by `get_reminder_targets`, which simply does not return the
-reminders past it. That is stronger than returning them with a flag: the thing
-being guarded against is a bug in the sender, and a sender bug that ignores a
-flag still sends.
+reminders past it. A flag would not protect against a sender bug that ignores
+it.
 
 A withheld reminder is **lost, not delayed** — the cron targets tomorrow, so
 nothing looks at it again. The run therefore reports what the cap held back,
@@ -281,15 +267,13 @@ them. Classifying the message is the sender's own legal responsibility.
 
 ### Delivery reports
 
-`status = 'sent'` only ever meant the provider accepted the message. A wrong
-number, a disconnected line, a handset switched off for three days — all of
-them look like success until somebody asks the network.
+`status = 'sent'` only means the provider accepted the message; whether it
+reached the handset comes later from the network.
 
 The answer lands in its own columns (`delivery_status`, `delivery_code`,
-`delivery_detail`), never in `status`. `status` is what _we_ did and is
-load-bearing: `sent` is what stops an appointment being texted twice, and
-rewriting it with what the network said later would quietly re-open every
-undelivered reminder for a second send.
+`delivery_detail`), never in `status`. `status` records what the sender did and
+`sent` is what stops an appointment being texted twice; overwriting it with the
+delivery result would re-open every undelivered reminder for a second send.
 
 Netgsm answers on `GET /sms/report` with `bulkid`, one message at a time
 (`type=0`), in a space-separated line rather than JSON. The status codes come

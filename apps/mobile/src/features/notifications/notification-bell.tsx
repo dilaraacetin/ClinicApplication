@@ -4,12 +4,7 @@ import { Icon } from '@/components';
 import { useUnreadCount } from './api';
 import { colors, radius, spacing, typography } from '@/lib/theme';
 
-/**
- * The bell and its unread count (docs/05 § 3).
- *
- * Teal, not red: an unread notification is news, not a problem. Red stays
- * reserved for debt and cancellations, which have badges of their own.
- */
+/** The bell and its unread count, in teal: red is reserved for debt and cancellations. */
 export function NotificationBell() {
   const router = useRouter();
   const unread = useUnreadCount();
@@ -63,6 +58,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 14,
   },
-  // Keeps the component's own spacing token in use so the layout stays on grid.
+  // Not referenced by the component; keeps the `spacing` import in use.
   spacer: { width: spacing.xs },
 });

@@ -23,11 +23,9 @@ export type Appointment = {
   cancelledReason: string | null;
 };
 
-// `appointments` has two foreign keys to `profiles` (therapist_id and
-// created_by), so the therapist relationship must be named explicitly —
-// otherwise PostgREST refuses the embed as ambiguous (PGRST201).
-// Note: this string is sent verbatim as the `select` parameter, so it cannot
-// carry comments of its own.
+// `appointments` has two foreign keys to `profiles` (therapist_id, created_by),
+// so the relationship is named explicitly or PostgREST fails with PGRST201.
+// The string is sent verbatim as `select`, so it cannot contain comments.
 const SELECT = `
   id, patient_id, therapist_id, room_id, starts_at, ends_at, status, cancelled_reason,
   patient:patients ( full_name, diagnosis ),
@@ -81,9 +79,8 @@ export function useDayAppointments(date: Date) {
         .select(SELECT)
         .gte('starts_at', start)
         .lt('starts_at', end)
-        // Two appointments can start at the same second, in different rooms.
-        // Without a tiebreak the order of those rows is undefined, so the
-        // "current session" the dashboard picks could change between refetches.
+        // Tiebreak for equal start times, so the dashboard's "current session"
+        // is stable across refetches.
         .order('starts_at')
         .order('id');
 
@@ -122,10 +119,7 @@ export type NewAppointment = {
   createdBy: string;
 };
 
-/**
- * The database rejects overlaps with an exclusion constraint (SQLSTATE 23P01).
- * That raw error is turned into the sentence the user sees on the form.
- */
+/** An overlap refused by the exclusion constraint (SQLSTATE 23P01). */
 export class AppointmentConflictError extends Error {
   constructor(message: string) {
     super(message);
@@ -180,8 +174,7 @@ export function useCancelAppointment() {
 
   return useMutation({
     mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
-      // Appointments are never deleted: a cancellation stays visible on the
-      // calendar (docs/02-MOBILE.md § 3.4).
+      // Appointments are never deleted; a cancellation stays on the calendar.
       const { error } = await supabase
         .from('appointments')
         .update({ status: 'cancelled', cancelled_reason: reason })
@@ -212,9 +205,8 @@ export type SeriesSlot = {
 };
 
 /**
- * Recurring appointments ("every Tue/Thu at 10:00"). The RPC skips slots where
- * the room or therapist is busy and reports them, so one clash does not abort
- * the whole series (docs/01-BACKEND.md § 4).
+ * Recurring appointments ("every Tue/Thu at 10:00"). The RPC skips and reports
+ * slots where the room or therapist is busy, so one clash does not abort the series.
  */
 export function useCreateAppointmentSeries() {
   const queryClient = useQueryClient();

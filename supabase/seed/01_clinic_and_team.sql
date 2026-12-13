@@ -1,11 +1,7 @@
 -- ===========================================================================
--- SEED 01 — Clinic, floors, rooms, team, work schedules, package definitions
+-- Seed 01: clinic, floors, rooms, team, work schedules, package definitions
 --
--- DEVELOPMENT ONLY. Never applied to production.
--- The names and data are fictional; no real patient data is used.
---
--- The data mirrors the design mockups (docs/01-BACKEND.md § 7) so the screens
--- look realistic during development.
+-- Development only, never applied to production. All names and data are fictional.
 --
 -- Development credentials — password for every account: Klinik2026!
 --   yonetici@klinik.test       Selma Uçar      (admin)
@@ -62,8 +58,7 @@ begin
   end loop;
 end $$;
 
--- `activated_at` is set below rather than left null: these are people already
--- working at the clinic, not outstanding invitations (docs/04 § 2).
+-- `activated_at` is set: these are existing staff, not outstanding invitations.
 insert into public.profiles
   (id, user_id, clinic_id, full_name, role, title, employment_type)
 values

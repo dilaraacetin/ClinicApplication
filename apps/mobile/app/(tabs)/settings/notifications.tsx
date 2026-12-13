@@ -12,11 +12,9 @@ import {
 import { colors, radius, spacing, typography } from '@/lib/theme';
 
 /**
- * Settings > Notifications (docs/05 § 3).
- *
- * A type switched off produces nothing at all — no push and no row in the
- * centre — because the check happens where the notification is created, not
- * where it is displayed.
+ * Settings > Notifications. A type switched off produces neither a push nor a
+ * row in the centre: the check runs where notifications are created, not where
+ * they are displayed.
  */
 export default function NotificationSettingsScreen() {
   const router = useRouter();
@@ -71,8 +69,8 @@ export default function NotificationSettingsScreen() {
           <Text style={styles.sectionTitle}>PROGRAMIM</Text>
           {renderGroup(mine)}
 
-          {/* Only an admin has these, so the heading says so rather than the
-              screen quietly showing a different list to different people. */}
+          {/* Admin-only types; the heading says so instead of silently showing
+              different lists to different roles. */}
           {admin.length > 0 ? (
             <>
               <View style={styles.sectionHeader}>
@@ -96,8 +94,7 @@ export default function NotificationSettingsScreen() {
         </Text>
       </View>
 
-      {/* Saying it is one thing; showing the actual lock screen is what makes
-          it believable. */}
+      {/* Lets the user see the real lock screen a push produces. */}
       <Pressable
         accessibilityRole="button"
         onPress={() => router.push('/notification-preview')}

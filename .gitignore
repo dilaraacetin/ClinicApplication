@@ -34,8 +34,8 @@ supabase/.temp/
 *.mobileprovision
 *.pem
 
-# Specification documents stay local and are not published
+# Local notes, not published
 docs/
 
-# Editor and MCP tooling state — belongs to the machine, not the project
+# Editor and MCP tooling state
 .serena/

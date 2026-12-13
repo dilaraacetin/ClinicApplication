@@ -2,7 +2,7 @@
   "cli": {
     "version": ">= 12.0.0",
     "appVersionSource": "remote",
-    "//": "runtimeVersion is deliberately absent from app.json: it makes the dev server serve an EAS-style manifest, which Expo Go will only open for a signed-in account. `eas update:configure` adds it back properly when over-the-air updates are actually set up. EXPO_PUBLIC_SUPABASE_ANON_KEY is deliberately absent from the env blocks below: this file is committed, and a key here is a key in the repository. It comes from EAS environment variables instead — see README > Builds and distribution."
+    "//": "runtimeVersion is absent from app.json because it makes Expo Go require a signed-in account; `eas update:configure` adds it when OTA updates are set up. EXPO_PUBLIC_SUPABASE_ANON_KEY comes from EAS environment variables, not this committed file."
   },
   "build": {
     "development": {

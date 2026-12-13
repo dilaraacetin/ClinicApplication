@@ -1,16 +1,12 @@
 -- ===========================================================================
--- What produces a notification (docs/05 § 2, the catalogue's "Tetik" column)
+-- What produces a notification
 --
--- Five kinds come from database triggers, so they fire whichever client caused
--- them — the app, a script, or a future integration. Three are generated on a
--- schedule and live in the functions at the bottom, which the sender calls.
---
--- Every one of them goes through `queue_notification`, which checks the
--- recipient's preference and writes the row. Nothing here touches push text.
+-- Five types come from database triggers, so they fire whichever client caused
+-- the change. Three are generated on a schedule by the functions at the bottom.
+-- All go through `queue_notification`; nothing here touches push text.
 -- ===========================================================================
 
--- A therapist's own name for a patient, for the in-app body. This is exactly
--- the kind of text that may never reach a push.
+-- Patient name for the in-app body only; must never reach a push.
 create or replace function public.notification_patient_name(p_patient_id uuid)
 returns text
 language sql
@@ -20,7 +16,7 @@ as $$
   select p.full_name from public.patients p where p.id = p_patient_id;
 $$;
 
--- Local clock, because "09:00" means the clinic's nine o'clock.
+-- Formatted in the clinic's time zone.
 create or replace function public.notification_local_time(p_at timestamptz, p_clinic uuid)
 returns text
 language sql
@@ -63,7 +59,7 @@ begin
     return null;
   end if;
 
-  -- A cancellation or a no-show is the admin's business, whoever caused it.
+  -- Admins are told about every cancellation or no-show, whoever caused it.
   if new.status in ('cancelled', 'no_show') and old.status is distinct from new.status then
     for admin_id in
       select p.id from public.profiles p
@@ -75,12 +71,12 @@ begin
         case when new.status = 'cancelled' then 'Randevu iptal edildi' else 'Hasta gelmedi' end,
         format('%s · %s', when_text, patient_name),
         '/(tabs)/calendar',
-        -- One per appointment per outcome, however many times it is re-saved.
+        -- One per appointment per outcome, however often it is re-saved.
         new.id::text || ':' || new.status
       );
     end loop;
 
-    -- The therapist hears about their own cancelled slot too.
+    -- The therapist is told as well.
     perform public.queue_notification(
       new.therapist_id,
       'appointment_changed',
@@ -106,8 +102,7 @@ begin
       '/(tabs)/calendar'
     );
 
-    -- Handed to someone else: the therapist losing it needs to know as much as
-    -- the one gaining it.
+    -- Reassigned: the previous therapist is told too.
     if old.therapist_id is distinct from new.therapist_id then
       perform public.queue_notification(
         old.therapist_id,
@@ -194,11 +189,10 @@ create trigger overtime_notify_update_trigger
 -- The scheduled three
 --
 -- Called by the sender on a cron tick rather than by pg_cron, so the service
--- role key stays in supabase/docker/.env and out of the database — the same
--- reasoning as supabase/cron/send-reminders.sh.
+-- role key stays in supabase/docker/.env and out of the database.
 -- ---------------------------------------------------------------------------
 
-/** Every morning: how many sessions the therapist has today. */
+-- Every morning: how many sessions the therapist has today.
 create or replace function public.generate_daily_agenda()
 returns int
 language plpgsql
@@ -245,7 +239,7 @@ begin
 end;
 $$;
 
-/** Every evening: the day in three numbers, for the admin. */
+-- Every evening: the day in three numbers, for the admin.
 create or replace function public.generate_daily_summary()
 returns int
 language plpgsql
@@ -298,13 +292,8 @@ begin
 end;
 $$;
 
-/**
- * Two hours after a session ended, if the note is still missing.
- *
- * `dedupe_key` is the appointment, so a therapist is nagged once and not once
- * per cron tick; and the note's existence is checked at generation time, so
- * writing it up in the meantime means no reminder at all.
- */
+-- Two hours after a session ended, if the note is still missing. Deduped on
+-- the appointment, so one reminder per session rather than per cron tick.
 create or replace function public.generate_note_reminders()
 returns int
 language plpgsql
@@ -320,7 +309,7 @@ begin
     from public.appointments a
     where a.status = 'completed'
       and a.ends_at <= now() - interval '2 hours'
-      -- A week back is plenty; older gaps are a conversation, not a nudge.
+      -- Older gaps are not reminded about.
       and a.ends_at > now() - interval '7 days'
       and not exists (
         select 1 from public.session_notes n where n.appointment_id = a.id

@@ -10,16 +10,10 @@ import { colors, radius, spacing, typography } from '@/lib/theme';
 const MIN_LENGTH = 8;
 
 /**
- * Where an invitation lands (docs/04 § 3.2).
- *
- * The e-mail's link opens `klinikapp://set-password#access_token=…`. The
- * client is configured with `detectSessionInUrl: false` — correct on mobile,
- * where there is no browser to hand the app a URL — so the tokens are read
- * here and exchanged for a session deliberately.
- *
- * That session is a one-time grant from the invitation: it is only good for
- * setting a password, which is what this screen does before sending the new
- * colleague to the app proper.
+ * Where an invitation lands: `klinikapp://set-password#access_token=…`.
+ * The client runs with `detectSessionInUrl: false` (there is no browser on
+ * mobile), so the tokens are read here and exchanged for a session explicitly.
+ * That one-time session is used only to set a password.
  */
 export default function SetPasswordScreen() {
   const router = useRouter();

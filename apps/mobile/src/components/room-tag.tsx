@@ -2,13 +2,8 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 import { colors, radius, spacing, typography } from '@/lib/theme';
 
 /**
- * Floor·room tag: `K2·S3`.
- *
- * Two ways in, because the label arrives two ways: screens that hold a floor
- * and room index build it here, while everything reading the `room_labels`
- * view already has the finished string. Without the `label` form the component
- * did not fit the data any screen actually had, so screens re-implemented the
- * tag as plain text and lost the light teal pill (docs/00-PROJE-GENEL.md § 4).
+ * Floor·room tag: `K2·S3`. Built from floor and room indexes, or from a finished
+ * label such as the `room_labels` view returns.
  */
 type RoomTagProps = {
   size?: 'sm' | 'md';

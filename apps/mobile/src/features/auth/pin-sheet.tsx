@@ -9,12 +9,8 @@ import { PIN_LENGTH, clearQuickLogin, hasPin, registerPin } from '@/lib/quick-lo
 import { colors, spacing, typography } from '@/lib/theme';
 
 /**
- * Sets or removes this device's quick-login PIN.
- *
- * The PIN is registered while signed in, because that is the only moment a
- * valid refresh token exists to park behind it. Registering here rather than
- * during the first sign-in also keeps the choice deliberate: a shared desk
- * tablet wants one, a personal phone may not.
+ * Sets or removes this device's quick-login PIN. Registered from Settings while
+ * signed in, when a valid refresh token exists to park behind it.
  */
 export function PinSheet({
   visible,
@@ -35,7 +31,7 @@ export function PinSheet({
       if (!email || !refreshToken) throw new Error('Oturum bulunamadı. Tekrar giriş yapın.');
       if (pin.length !== PIN_LENGTH) throw new Error(`PIN ${PIN_LENGTH} haneli olmalı.`);
       if (pin !== confirmation) throw new Error('İki PIN aynı değil.');
-      // 000000 or 123456 on a device that sits on a shared desk is not a PIN.
+      // Rejects trivial PINs such as 000000 or 123456.
       if (/^(\d)\1+$/.test(pin)) throw new Error('Aynı rakamdan oluşan bir PIN seçmeyin.');
 
       await registerPin(pin, email, refreshToken);

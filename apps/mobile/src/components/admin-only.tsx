@@ -7,10 +7,7 @@ type AdminOnlyProps = {
   fallback?: ReactNode;
 };
 
-/**
- * Hides admin-only content from non-admin roles. This is a UI gate only —
- * the real enforcement lives in the database RLS policies.
- */
+/** Hides admin-only content from other roles. UI only; RLS does the enforcing. */
 export function AdminOnly({ children, fallback = null }: AdminOnlyProps) {
   const { isAdmin } = useSession();
   return <>{isAdmin ? children : fallback}</>;

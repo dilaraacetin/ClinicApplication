@@ -16,12 +16,9 @@ const GAP = 2;
 const CORNER = 4;
 
 /**
- * Planned vs delivered minutes per weekday, with overtime stacked on top of
- * what was delivered (docs/02-MOBILE.md § 3.10).
- *
- * Three marks, three jobs: the planned bar is a recessive reference track, teal
- * is the delivered work, amber is the attention case. Every day carries its own
- * value label, so the bars are never the only way to read a number.
+ * Planned vs delivered minutes per weekday, overtime stacked on delivered.
+ * Planned is a recessive track, delivered teal, overtime amber; every day has a
+ * value label so the bars are never the only way to read a number.
  */
 export function WeekChart({ days }: Props) {
   const [width, setWidth] = useState(0);

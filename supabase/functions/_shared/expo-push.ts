@@ -1,11 +1,7 @@
 /**
- * Expo's push service (docs/05 § 2).
- *
- * Expo relays to APNs and FCM, which are Apple's and Google's servers and are
- * not in Türkiye. Everything in this file therefore treats the message as
- * something a third party will read: the only text it accepts is the generic
- * sentence the caller has already looked up from `notification_types`, and the
- * data payload carries identifiers, never names.
+ * Expo push client. Expo relays to APNs and FCM, outside Türkiye, so messages
+ * carry only the generic `notification_types` sentence and identifiers, never
+ * names.
  */
 /** Overridable so a test can capture the exact body that would be sent. */
 const EXPO_PUSH_URL = Deno.env.get('EXPO_PUSH_URL') ?? 'https://exp.host/--/api/v2/push/send';
@@ -43,10 +39,8 @@ function chunk<T>(items: T[], size: number): T[][] {
 }
 
 /**
- * Sends and reports per token.
- *
- * A failure here is not an error for the caller: the notification is already in
- * the centre, which is the copy that matters. The push is the doorbell.
+ * Sends and reports per token. A failed push is not an error: the notification
+ * centre already holds the copy that matters.
  */
 export async function sendPush(messages: PushMessage[]): Promise<PushOutcome[]> {
   const outcomes: PushOutcome[] = [];
@@ -77,8 +71,7 @@ export async function sendPush(messages: PushMessage[]): Promise<PushOutcome[]> 
       outcomes.push({
         token: message.to,
         ok: ticket?.status === 'ok',
-        // The device was wiped, or the app uninstalled. Keeping the token would
-        // mean retrying forever.
+        // Device wiped or app uninstalled; the token will never work again.
         unregistered: ticket?.details?.error === 'DeviceNotRegistered',
       });
     });

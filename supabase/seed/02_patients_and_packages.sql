@@ -1,13 +1,12 @@
 -- ===========================================================================
--- SEED 02 — Patients, purchased packages and payments
+-- Seed 02: patients, purchased packages and payments
 --
--- DEVELOPMENT ONLY. Every name, phone number and diagnosis is fictional.
---
--- The data is deliberately varied so every screen state can be exercised:
+-- Development only. Every name, phone number and diagnosis is fictional.
+-- Varied so every screen state can be exercised:
 --   • 7 patients in debt (Patients > "Borçlu" filter)
 --   • 3 patients with a package running out (2 or fewer sessions left)
 --   • 1 patient with an exhausted package (0 left -> warning when booking)
---   • Ayşe Yılmaz is the patient from the mockup: lumbar disc herniation,
+--   • Ayşe Yılmaz, the showcase patient: lumbar disc herniation,
 --     4/10 sessions, −₺1.200 owed
 -- ===========================================================================
 
@@ -75,8 +74,8 @@ values
    'Pınar Ateş', '0532 111 22 20', '1996-12-30', 'Duruş ve core güçlendirme',
    'b0000000-0000-0000-0000-000000000003');
 
--- Gender, shown on the printed report's identity block. Set here rather than in
--- the insert above so the long value list stays readable.
+-- Gender, shown on the printed report's identity block. Set separately to keep
+-- the value list above readable.
 update public.patients
 set gender = case
   when split_part(full_name, ' ', 1) in (
@@ -99,9 +98,8 @@ set initial_assessment = jsonb_build_object(
 where id = '11110000-0000-0000-0000-000000000001';
 
 -- --- Purchased packages ----------------------------------------------------
--- used_sessions here is the intended final value. The seed does not generate a
--- note for every past session; file 03 writes these values back after inserting
--- its sample notes (see the explanation there).
+-- used_sessions is the intended final value; file 03 restores it after its
+-- notes fire the decrement trigger.
 insert into public.patient_packages
   (id, clinic_id, patient_id, package_definition_id,
    total_sessions, used_sessions, price, purchased_at, status)

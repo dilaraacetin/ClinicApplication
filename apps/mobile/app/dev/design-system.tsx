@@ -1,7 +1,6 @@
 /**
- * Design-system showcase screen (development only). Tokens and core components
- * are shown side by side here — the visually verifiable output of phase 0.
- * Route: /dev/design-system
+ * Design-system showcase (development only): tokens and core components side
+ * by side. Route: /dev/design-system
  */
 import { StyleSheet, Text, View } from 'react-native';
 import {

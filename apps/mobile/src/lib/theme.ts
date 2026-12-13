@@ -1,21 +1,18 @@
-/**
- * Design tokens — the single source of truth. Screens never hardcode hex or
- * spacing values; they always read them from here (see docs/00-PROJE-GENEL.md § 4).
- */
+/** Design tokens. Screens read colours and spacing from here, never hardcoded values. */
 
 export const colors = {
   /** Teal — primary colour: active states and badges */
   primary: '#2A9D8F',
   /** Light teal — badge backgrounds and selected cards */
   primarySoft: '#E6F2F0',
-  /** Coral — reserved for exactly ONE primary CTA per screen */
+  /** Coral — reserved for the single primary CTA on a screen */
   accent: '#E76F51',
   /** Amber — non-negative states that still need attention (+2h overtime, package running out) */
   warning: '#E9B44C',
   warningSoft: '#FCF3E3',
   /** Text on an amber background — raw amber fails AA contrast */
   warningText: '#A9752A',
-  /** Red — debt and cancellation ONLY */
+  /** Red — debt and cancellation only */
   danger: '#D64545',
   dangerSoft: '#FCEAEA',
   /** Off-white page background */
@@ -32,19 +29,15 @@ export const colors = {
   /** Background of loading-skeleton blocks */
   skeleton: '#EFEFEC',
   /**
-   * The "planned" reference bar in the weekly chart. Deliberately a light
-   * track rather than a competing series colour: against teal, the muted text
-   * grey scores ΔE 10 in normal vision, which is too close to read apart.
+   * The "planned" reference bar in the weekly chart: a light track, because
+   * the muted text grey is only ΔE 10 from teal and too close to tell apart.
    */
   chartTrack: '#CFCFC8',
   /** Text drawn on coral/teal buttons */
   onAccent: '#FFFFFF',
   /** Secondary text on a dark teal surface — the notification preview's footer */
   onAccentMuted: '#B7D2CD',
-  /**
-   * Deep teal, used only where the app imitates something outside itself: the
-   * lock screen in the notification preview. Not a UI surface.
-   */
+  /** Deep teal for the mock lock screen in the notification preview; not a UI surface. */
   primaryDark: '#1E3B37',
 } as const;
 

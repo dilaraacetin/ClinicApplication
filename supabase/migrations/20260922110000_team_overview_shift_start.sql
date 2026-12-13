@@ -1,12 +1,8 @@
--- Adds the therapist's shift start to the team overview.
+-- Adds today's shift boundaries to the team overview, so a therapist whose
+-- shift has not started yet can be shown as such.
 --
--- The design has a third live-status state the data could not express: a
--- part-timer who has not started yet reads "Mesai 12:30'da başlıyor" rather
--- than being lumped in with "no sessions left today". That needs the start of
--- today's shift, which only the work schedule knows.
---
--- The return type gains a column, and Postgres cannot widen a RETURNS TABLE in
--- place, so the function is dropped and recreated rather than replaced.
+-- Postgres cannot widen a RETURNS TABLE in place, so the function is dropped
+-- and recreated.
 
 drop function if exists public.get_team_overview(date);
 

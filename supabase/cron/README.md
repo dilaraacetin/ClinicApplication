@@ -24,8 +24,8 @@ sudo crontab -e
 # */30 * * * * /opt/klinikapp/supabase/cron/send-notifications.sh note_missing >> /var/log/klinikapp-notifications.log 2>&1
 ```
 
-Running a generator twice is harmless — each one keys its rows so a repeat is a
-no-op — which is also what makes the minute-by-minute drain safe to retry.
+Running a generator twice is harmless: each one keys its rows, so a repeat is a
+no-op and the per-minute drain is safe to retry.
 
 Türkiye has been on a fixed UTC+3 since 2016, so no daylight-saving adjustment
 is needed. On a server kept in UTC, schedule 15:00 instead of 18:00.
@@ -35,7 +35,6 @@ is needed. On a server kept in UTC, schedule 15:00 instead of 18:00.
 `send-reminders.sh` is a thin wrapper; everything it needs lives in
 `supabase/docker/.env` as `KLINIK_SMS_*` (see `supabase/functions/README.md`).
 With no provider set the run is a dry run: it logs every reminder as `skipped`
-and sends nothing, which is the safe default rather than a broken one.
+and sends nothing.
 
-The function refuses to send outside 09:00–20:00 in the clinic's own timezone,
-so a crontab entry that drifts to the small hours wakes nobody up.
+The function refuses to send outside 09:00–20:00 in the clinic's own timezone.

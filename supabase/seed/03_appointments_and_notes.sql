@@ -1,18 +1,13 @@
 -- ===========================================================================
--- SEED 03 — Appointments, session notes and overtime
+-- Seed 03: appointments, session notes and overtime (development only)
 --
--- DEVELOPMENT ONLY.
---
--- Appointments are generated relative to `current_date`, so "today" looks full
--- whenever the seed is run. Today holds 18 appointments: 9 completed,
--- 1 cancelled, 8 planned.
+-- Appointments are relative to `current_date`, so "today" is always full:
+-- 18 appointments, 9 completed, 1 cancelled, 8 planned.
 -- ===========================================================================
 
--- The intended package usage counters. The `final` session notes inserted below
--- fire the package-decrement trigger and bump used_sessions. Because the seed
--- does not create a note for every past session, that bump is unwanted drift, so
--- the values are written back here after the notes are in. The trigger itself
--- stays intact and is exercised as normal.
+-- Intended package usage counters. The `final` notes below fire the decrement
+-- trigger, but the seed has no note for every past session, so the counters are
+-- written back afterwards. The trigger itself runs as normal.
 create temp table seed_package_usage as
 select id, used_sessions, status from public.patient_packages;
 

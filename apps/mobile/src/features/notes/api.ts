@@ -1,9 +1,7 @@
 /**
- * SOAP session notes.
- *
- * Saving a note as `final` is what deducts the session from the package and
- * completes the appointment — the database triggers do that, the client only
- * flips the status (docs/00-PROJE-GENEL.md § 6).
+ * SOAP session notes. Saving a note as `final` makes database triggers deduct
+ * the session from the package and complete the appointment; the client only
+ * sets the status.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query-keys';
@@ -15,7 +13,7 @@ export type SessionNote = {
   patientId: string;
   authorId: string;
   authorName: string;
-  /** False once the author has left; their signature says so (docs/04 § 3.4). */
+  /** False once the author has left the clinic; the signature shows it. */
   authorIsActive: boolean;
   subjective: string | null;
   objective: string | null;

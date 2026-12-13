@@ -19,19 +19,15 @@ type Props = {
   tone?: 'primary' | 'danger';
   cancelLabel?: string;
   /**
-   * Centres the icon and the text, and stacks the buttons with the affirmative
-   * one on top. For an invitation — "shall we turn these on?" — rather than a
-   * decision with a consequence, where the two answers face each other.
+   * Centred content with stacked buttons, affirmative on top. For invitations
+   * ("shall we turn these on?") rather than decisions with consequences.
    */
   layout?: 'default' | 'centered';
 };
 
 /**
- * A centred confirmation dialog.
- *
- * The bottom sheet is for choosing among several things; a decision with two
- * answers and a consequence reads better in the middle of the screen, where it
- * interrupts rather than slides in beside the thing it is about.
+ * A centred confirmation dialog, for a two-answer decision with a consequence.
+ * Choosing among several options belongs in a bottom sheet.
  */
 export function ConfirmDialog({
   visible,

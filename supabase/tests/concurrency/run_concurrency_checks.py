@@ -1,41 +1,25 @@
 #!/usr/bin/env python3
 """
-Concurrency checks — the half of the suite pgTAP cannot reach.
+Concurrency checks for rules that read state before deciding.
 
-pgTAP runs in one session inside one transaction, so it can prove that a rule
-holds for one caller and nothing more. Findings B1, B10 and B11 in
-docs/test-raporu-2026-10-02.md were all rules that held for one caller and
-failed for two: each request read the state, decided it was allowed, and
-committed without ever seeing the other. Every one of them passed the whole
-pgTAP suite while broken.
-
-This script opens real connections in parallel and asserts the outcome.
+pgTAP runs in one session inside one transaction and cannot express a second
+caller. This script opens real connections in parallel and asserts the outcome;
+it exits non-zero if any check fails.
 
     python3 supabase/tests/concurrency/run_concurrency_checks.py
 
-It exits non-zero if any check fails, so it can be wired into CI next to
-`supabase test db`.
-
-HOW THE RACE IS MADE DETERMINISTIC
-
-Firing two connections at once and hoping they overlap gives a test that
-passes by luck. Instead each transaction does its write and then sleeps
-before committing:
+Each transaction writes and then sleeps before committing, so all of them are
+inside the race window at once and an unguarded rule fails on every run:
 
     begin;
-      update ...        -- the trigger reads and decides HERE
+      update ...        -- the trigger reads and decides here
       select pg_sleep(1);
     commit;
 
-That holds every transaction inside the dangerous window at the same time, so
-an unguarded rule fails on every run rather than one run in eight. With the
-per-clinic lock in place, the second transaction blocks inside the trigger
-until the first commits, then re-reads under a fresh READ COMMITTED snapshot
-and refuses correctly.
+With the per-clinic lock, the second transaction blocks inside the trigger
+until the first commits, then re-reads under a fresh READ COMMITTED snapshot.
 
-The fixtures are a disposable clinic of this script's own, so nothing here
-touches the seed data or the rows the pgTAP suite asserts against. Teardown
-runs even when a check fails.
+Fixtures live in a disposable clinic; teardown runs even when a check fails.
 """
 
 from __future__ import annotations
@@ -47,13 +31,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 def _psql_command() -> list[str]:
-    """How to reach the database here.
+    """KLINIK_DB_URL if set, otherwise psql inside the local supabase_db_* container.
 
-    KLINIK_DB_URL wins if it is set. Otherwise the local Supabase container is
-    found by name, because `psql` is not installed on a typical development
-    machine and the container always is. The name is discovered rather than
-    hardcoded so that this runs unchanged in CI, where `supabase start` names
-    the container after whatever the project is called there.
+    The container name is discovered because `supabase start` names it after the
+    project, which differs in CI.
     """
     url = os.environ.get("KLINIK_DB_URL")
     if url:
@@ -139,9 +120,8 @@ def as_user(auth_user: str, body: str) -> str:
 def as_service_role(body: str) -> str:
     """A transaction that acts as the sender and holds before committing.
 
-    The two senders are service_role: get_reminder_targets,
-    pending_push_notifications and the sms_logs write are all revoked from
-    anon and authenticated.
+    The senders' functions and the sms_logs write are revoked from anon and
+    authenticated.
     """
     return (
         "begin;\n"
@@ -174,7 +154,7 @@ def setup() -> None:
         insert into public.clinics (id, name, timezone)
         values ('{CLINIC}', 'Eszamanlilik Test Kliniği', 'Europe/Istanbul');
 
-        -- Two active admins: the state finding B1 is about.
+        -- Two active admins, for the last-admin checks.
         insert into public.profiles (id, user_id, clinic_id, full_name, role, is_active)
         values
           ('{PROFILE_A}', '{USER_A}', '{CLINIC}', 'Yönetici A', 'admin', true),
@@ -183,8 +163,7 @@ def setup() -> None:
         insert into public.patients (id, clinic_id, full_name)
         values ('{PATIENT}', '{CLINIC}', 'Eszamanli Hasta');
 
-        -- A room, so the payment and cancellation scenarios have an
-        -- appointment to hang a session note on.
+        -- A room, so the cancellation and reminder scenarios can book an appointment.
         insert into public.floors (id, clinic_id, name)
         values ('{FLOOR}', '{CLINIC}', 'Kat 1');
 
@@ -198,22 +177,9 @@ def setup() -> None:
 def teardown() -> None:
     """Remove the fixture clinic.
 
-    Two things make this less obvious than it looks:
-
-    * profiles.clinic_id is ON DELETE RESTRICT, so the profiles have to go
-      before the clinic.
-
-    * A clinic cannot be deleted at all while its audit trigger is live. The
-      trigger writes an audit row FOR the delete, that row carries the
-      clinic_id, and audit_logs.clinic_id references clinics — so the delete
-      fails on its own audit entry. Nothing in the app deletes a clinic, so
-      this is only a fixture problem today. It stops being one the moment
-      tenant offboarding is needed, which KVKK erasure requests can force, and
-      it is noted in the findings review rather than worked around in the
-      schema here.
-
-      session_replication_role is session-local, so a crashed run cannot leave
-      auditing switched off for anyone else.
+    profiles.clinic_id is ON DELETE RESTRICT, so profiles go before the clinic.
+    Runs with triggers off (session_replication_role = replica), which is
+    session-local, so a crashed run cannot leave auditing off for anyone else.
     """
     psql(f"""
         delete from vault.secrets where name = '{SECRET_NAME}';
@@ -221,11 +187,9 @@ def teardown() -> None:
         begin;
         set local session_replication_role = replica;
 
-        -- Every table that references clinics, discovered rather than listed,
-        -- so a scenario added later cannot leave a row behind. Ordering does
-        -- not matter here: replica mode switches off foreign key checks along
-        -- with the triggers, which is also why each child has to be deleted
-        -- explicitly — ON DELETE CASCADE does not fire either.
+        -- Every table that references clinics, discovered rather than listed.
+        -- Replica mode also disables FK checks and ON DELETE CASCADE, so order
+        -- does not matter and each child is deleted explicitly.
         do $$
         declare child text;
         begin
@@ -248,11 +212,9 @@ def teardown() -> None:
 def reset_admins() -> None:
     """Put both fixtures back to active admins between scenarios.
 
-    As service_role, because profiles_restrict_self_update refuses a role
-    change from any caller that is neither service_role nor an admin — and the
-    bare `postgres` connection is neither. Getting that wrong is silent: the
-    scenario then runs as a therapist and fails for an unrelated reason, so the
-    result is asserted rather than assumed.
+    As service_role: profiles_restrict_self_update refuses a role change from
+    the bare `postgres` connection. The result is asserted, since a scenario
+    run as a therapist would fail for an unrelated reason.
     """
     result = psql(f"""
         begin;
@@ -282,10 +244,7 @@ LAST_ADMIN = "Klinikte en az bir aktif yönetici kalmalı."
 
 
 def check_r12_mutual_demotion() -> tuple[bool, str]:
-    """B1 · two admins demote each other at the same moment.
-
-    Before the fix: 13 of 15 attempts left the clinic with zero admins.
-    """
+    """Two admins demote each other at the same moment; one admin must remain."""
     reset_admins()
     results = in_parallel([
         as_user(USER_A, f"update public.profiles set role = 'therapist' where id = '{PROFILE_B}';"),
@@ -304,11 +263,7 @@ def check_r12_mutual_demotion() -> tuple[bool, str]:
 
 
 def check_r12b_self_demotion() -> tuple[bool, str]:
-    """B1 · two admins demote themselves at the same moment.
-
-    Before the fix: 15 of 15 attempts left the clinic with zero admins. This is
-    the likelier of the two in practice — it is what the roles screen does.
-    """
+    """Two admins demote themselves at the same moment, as the roles screen does."""
     reset_admins()
     results = in_parallel([
         as_user(USER_A, f"update public.profiles set role = 'therapist' where id = '{PROFILE_A}';"),
@@ -327,11 +282,10 @@ def check_r12b_self_demotion() -> tuple[bool, str]:
 
 
 def check_r10_export_numbers() -> tuple[bool, str]:
-    """B10 · five simultaneous exports of one patient.
+    """Five simultaneous exports of one patient must get distinct report numbers.
 
-    The report number is how a printed sheet is traced back to the audit row
-    that authorised it. Before the fix, 11 of 15 attempts gave all five
-    exports the number -R01.
+    The report number traces a printed sheet back to the audit row that
+    authorised it.
     """
     reset_admins()
     psql(f"delete from public.audit_logs where clinic_id = '{CLINIC}' and action = 'export';")
@@ -361,11 +315,10 @@ def check_r10_export_numbers() -> tuple[bool, str]:
 
 
 def check_r13_first_sms_save() -> tuple[bool, str]:
-    """B11 · two devices saving the SMS account for the first time.
+    """Two devices save the SMS account for the first time.
 
-    Before the fix, both found no Vault secret, both called
-    vault.create_secret, and 13 of 15 attempts showed one admin a raw
-    `duplicate key value violates unique constraint "secrets_name_idx"`.
+    Unguarded, both find no Vault secret, both call vault.create_secret, and one
+    hits the unique index `secrets_name_idx`.
     """
     reset_admins()
     psql(f"""
@@ -426,15 +379,10 @@ def _paid_total() -> float:
 
 
 def check_r8_payment_retry() -> tuple[bool, str]:
-    """B7a · the same payment arriving twice, as a dropped-response retry does.
+    """The same payment arriving twice, as a retry after a lost response does.
 
-    This is not a double tap — the button disables itself while the write is in
-    flight. It is `mutations: { retry: 1 }` in the mobile client: the INSERT
-    lands, the response is lost, and the retry sends the identical write again.
-
-    The check sends both copies carrying one idempotency key, which is what the
-    client now does. Against the unfixed schema it fails because the column it
-    relies on does not exist yet — the protection being absent is the finding.
+    Models the client's `mutations: { retry: 1 }`: both copies carry one
+    idempotency key, and exactly one row may result.
     """
     _fresh_package()
     key = "5fffffff-ffff-ffff-ffff-ffffffffff01"
@@ -459,12 +407,10 @@ def check_r8_payment_retry() -> tuple[bool, str]:
 
 
 def check_r8b_concurrent_overpay() -> tuple[bool, str]:
-    """B7b · two partial payments that are each valid alone.
+    """Two partial payments that are each valid alone but together overpay.
 
-    600 + 600 against a 1.000 TL package. Either one is fine; together they
-    overpay. Without the lock each reads a total that does not include the
-    other and both are accepted, leaving the patient 200 TL in credit on a
-    package they have not finished.
+    600 + 600 against a 1.000 TL package. Without the lock each reads a total
+    that does not include the other.
     """
     _fresh_package()
     payment = (
@@ -485,14 +431,10 @@ def check_r8b_concurrent_overpay() -> tuple[bool, str]:
 
 
 def check_r15_cancel_vs_finalize() -> tuple[bool, str]:
-    """B8 · reception cancels while the therapist finalises the note.
+    """Reception cancels while the therapist finalises the note.
 
-    What a patient phoning from the car park causes. Before the fix the result
-    was the same on all 15 attempts: appointment cancelled, note final, and one
-    session gone from a package the patient paid for.
-
-    Either outcome is acceptable as long as it is self-consistent. What must
-    never happen is a cancelled appointment that also consumed a session.
+    Either outcome is acceptable if self-consistent; a cancelled appointment
+    must never consume a session.
     """
     _fresh_package()
     psql(f"""
@@ -547,17 +489,11 @@ def check_r15_cancel_vs_finalize() -> tuple[bool, str]:
 
 
 def check_r19_reminder_claim() -> tuple[bool, str]:
-    """B5 · two reminder runs reaching the same appointment at once.
+    """Two reminder runs reach the same appointment at once.
 
-    The sender used to call the provider first and write the log row second,
-    so the unique index refused only the second LOG. The report measured the
-    consequence: 5 appointments, 10 messages to the provider, 5 log rows — the
-    patient texted twice and the clinic billed twice.
-
-    The claim is the log row, written as 'pending' BEFORE the provider call.
-    This check races the claim itself, which is the part that has to be atomic;
-    whether the edge function then calls the provider is ordinary sequential
-    code once the claim is held.
+    The claim is the log row, written as 'pending' before the provider call, so
+    a second run cannot text (and bill) twice. This races the claim itself; the
+    edge function's call order is not exercised here.
     """
     _fresh_package()
     psql(f"""
@@ -609,14 +545,10 @@ def check_r19_reminder_claim() -> tuple[bool, str]:
 
 
 def check_r18_push_claim() -> tuple[bool, str]:
-    """B6 · two push senders draining the queue at once.
+    """Two push senders drain the queue at once.
 
-    pending_push_notifications was a plain select and pushed_at was written
-    only after the push had gone out, so both runs read the same rows: in the
-    report, both got all 20 of the same notifications on all 5 attempts.
-
-    Reading and claiming are now one statement with `for update skip locked`,
-    so the two runs must come back with disjoint sets.
+    Reading and claiming are one statement with `for update skip locked`, so
+    the two runs must come back with disjoint sets.
     """
     fixture = psql(f"""
         begin;
@@ -630,16 +562,10 @@ def check_r18_push_claim() -> tuple[bool, str]:
                'Yeni randevu', 'govde ' || g, '/(tabs)/calendar'
         from generate_series(1, 20) g;
 
-        -- Release claims an earlier run of this script left behind. A claim
-        -- lasts five minutes, so without this the queue starts in a different
-        -- state on a second run inside that window and the arithmetic below
-        -- stops meaning anything. Only unpushed rows are touched; a
-        -- notification that really was pushed stays pushed.
-        --
-        -- As service_role, because notifications_restrict_update now names
-        -- what may change (read_at, and nothing else) rather than what may
-        -- not, and claimed_at is deliberately on the wrong side of that line.
-        -- A bare postgres connection is refused here, just like a recipient.
+        -- Release claims left by an earlier run (a claim lasts five minutes),
+        -- or the expected totals below are wrong. Only unpushed rows change.
+        -- As service_role: notifications_restrict_update lets other callers
+        -- change only read_at.
         begin;
         set local role service_role;
         update public.notifications set claimed_at = null where pushed_at is null;
@@ -655,10 +581,8 @@ def check_r18_push_claim() -> tuple[bool, str]:
     if mine != 20:
         return False, f"fixture wrong: {mine} queued notifications, expected 20"
 
-    # The queue is not scoped to a clinic — the senders drain it for the whole
-    # installation — so the seed's own unpushed notifications are in it too.
-    # This has to mirror the function's own eligibility test exactly, claimed_at
-    # included, or the expected total is wrong.
+    # The queue spans all clinics, so seed notifications are in it too. This
+    # must mirror the function's eligibility test exactly, claimed_at included.
     queued = int(psql("""
         select count(*) from public.notifications
         where pushed_at is null
@@ -703,15 +627,15 @@ def check_r18_push_claim() -> tuple[bool, str]:
 
 
 CHECKS = [
-    ("R12  B1  two admins demote each other", check_r12_mutual_demotion),
-    ("R12b B1  two admins demote themselves", check_r12b_self_demotion),
-    ("R10  B10 five simultaneous PDF exports", check_r10_export_numbers),
-    ("R13  B11 two first-time SMS account saves", check_r13_first_sms_save),
-    ("R8   B7a the same payment retried", check_r8_payment_retry),
-    ("R8b  B7b two partial payments that overpay", check_r8b_concurrent_overpay),
-    ("R15  B8  cancel while the note is finalised", check_r15_cancel_vs_finalize),
-    ("R19  B5  two reminder runs, one appointment", check_r19_reminder_claim),
-    ("R18  B6  two push senders drain the queue", check_r18_push_claim),
+    ("two admins demote each other", check_r12_mutual_demotion),
+    ("two admins demote themselves", check_r12b_self_demotion),
+    ("five simultaneous PDF exports", check_r10_export_numbers),
+    ("two first-time SMS account saves", check_r13_first_sms_save),
+    ("the same payment retried", check_r8_payment_retry),
+    ("two partial payments that overpay", check_r8b_concurrent_overpay),
+    ("cancel while the note is finalised", check_r15_cancel_vs_finalize),
+    ("two reminder runs, one appointment", check_r19_reminder_claim),
+    ("two push senders drain the queue", check_r18_push_claim),
 ]
 
 

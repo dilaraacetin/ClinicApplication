@@ -1,13 +1,8 @@
--- The queue the sender drains (docs/05 § 2).
+-- The queue the sender drains.
 --
--- One function rather than a join in the edge function, for one reason: the
--- push text has to come from `notification_types` and nowhere else. Selecting
--- it here means the sender never has both the generic sentence and the
--- detailed body in the same object, so it cannot put the wrong one in a push
--- by accident.
---
--- Note which columns are ABSENT from the result: `title` and `body`. They are
--- the part that carries a patient's name, and the sender has no use for them.
+-- Push text comes only from `notification_types`. The result deliberately
+-- omits `title` and `body` (which may carry a patient's name), so the sender
+-- cannot put them in a push by mistake.
 create or replace function public.pending_push_notifications(p_limit int default 200)
 returns table (
   id uuid,
@@ -41,8 +36,7 @@ as $$
   from public.notifications n
   join public.notification_types t on t.type = n.type
   where n.pushed_at is null
-    -- A backlog from an outage is not worth waking anyone for; the centre
-    -- still has every one of them.
+    -- A backlog older than a day is not pushed; it stays in the in-app centre.
     and n.created_at > now() - interval '1 day'
   order by n.created_at
   limit p_limit;

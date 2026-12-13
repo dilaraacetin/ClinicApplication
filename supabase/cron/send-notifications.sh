@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
-# Notification delivery (docs/05 § 2).
-#
-# Two jobs in one script:
-#   * with no argument it drains the queue — the pushes waiting for the
-#     notifications that triggers wrote since the last tick;
-#   * with an argument it first runs that generator, then drains.
-#
-# The service role key stays in supabase/docker/.env rather than inside the
-# database, which is why this is OS cron and a shell script instead of pg_cron
-# — the same reasoning as send-reminders.sh.
+# Push notification delivery.
+#   no argument: drain the queue of pending notifications;
+#   <generator>: run that generator first, then drain.
+# OS cron rather than pg_cron keeps the service role key out of the database.
 #
 # Crontab (local time; Türkiye has run on a fixed UTC+3 since 2016):
 #   * * * * *   /opt/klinikapp/supabase/cron/send-notifications.sh              >> /var/log/klinikapp-notifications.log 2>&1
@@ -16,8 +10,7 @@
 #   0 20 * * *  /opt/klinikapp/supabase/cron/send-notifications.sh daily_summary >> /var/log/klinikapp-notifications.log 2>&1
 #   */30 * * * * /opt/klinikapp/supabase/cron/send-notifications.sh note_missing >> /var/log/klinikapp-notifications.log 2>&1
 #
-# Running a generator twice is harmless: each one keys its rows so a repeat is
-# a no-op, which is what makes the minute-by-minute drain safe as well.
+# Generators key their rows, so a repeated run is a no-op.
 
 set -Eeuo pipefail
 
@@ -50,8 +43,7 @@ response="$(
     -d "$BODY"
 )"
 
-# The per-minute drain is quiet when there is nothing to do, so the log stays
-# readable instead of filling with empty ticks.
+# Empty per-minute drains are not logged.
 if [[ -n "$GENERATOR" || "$response" != *'"notifications":0'* ]]; then
   echo "[$(date -Is)] ${GENERATOR:-drain} $response"
 fi

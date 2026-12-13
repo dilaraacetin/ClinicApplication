@@ -1,21 +1,11 @@
 /**
  * PIN quick sign-in for a shared clinic device.
  *
- * A therapist between two patients should not have to type a full password on
- * a tablet at the desk, but the device is shared, so the app cannot simply stay
- * signed in either. The compromise:
- *
- *  - Signing out normally wipes everything. Signing out with a PIN registered
- *    keeps ONLY the refresh token, in the keychain, behind the PIN.
- *  - The PIN is never stored. What is stored is SHA-256(salt + PIN) plus the
- *    random salt, so reading the keychain does not reveal it.
- *  - After five wrong attempts the token is destroyed, which turns a six-digit
- *    secret into something worth having: an attacker with the device gets five
- *    tries out of a million, not unlimited ones.
- *
- * A PIN is a convenience over the password, not a replacement for it — the
- * token it unlocks still expires, and the server still decides what the account
- * may do.
+ * Signing out with a PIN registered keeps only the refresh token in the
+ * keychain, behind the PIN. The PIN is stored as a salted SHA-256, not in plain
+ * text; that does not resist offline brute force of six digits, so the real
+ * protection is the five-attempt limit, after which the token is destroyed.
+ * Anyone able to read the keychain already has the refresh token anyway.
  */
 import * as Crypto from 'expo-crypto';
 import { secureStorage } from './secure-storage';
@@ -105,10 +95,9 @@ export type PinResult =
   { ok: true; refreshToken: string } | { ok: false; remainingAttempts: number };
 
 /**
- * Checks a PIN and, when it matches, hands back the parked refresh token.
- *
- * The attempt counter is written BEFORE the comparison, so killing the app
- * mid-guess costs an attempt rather than resetting the count.
+ * Checks a PIN and, when it matches, returns the parked refresh token. The
+ * attempt counter is written before the comparison, so killing the app
+ * mid-guess still costs an attempt.
  */
 export async function verifyPin(pin: string): Promise<PinResult> {
   const [token, hash, salt, attempts] = await Promise.all([
@@ -133,8 +122,7 @@ export async function verifyPin(pin: string): Promise<PinResult> {
 
   const remaining = MAX_ATTEMPTS - used;
   if (remaining <= 0) {
-    // Out of tries: the parked session is destroyed and the password is the
-    // only way back in.
+    // Out of tries: only the password gets back in.
     await clearQuickLogin();
     return { ok: false, remainingAttempts: 0 };
   }
@@ -142,10 +130,7 @@ export async function verifyPin(pin: string): Promise<PinResult> {
   return { ok: false, remainingAttempts: remaining };
 }
 
-/**
- * The address to prefill on the login screen — "Bu cihazı hatırla". Only the
- * address; a remembered password would defeat the point of asking for one.
- */
+/** "Bu cihazı hatırla" stores only the email address, never the password. */
 const REMEMBERED_EMAIL_KEY = 'klinik.remembered.email';
 
 export async function readRememberedEmail(): Promise<string | null> {

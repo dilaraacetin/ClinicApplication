@@ -57,7 +57,6 @@ export default function CalendarScreen() {
 
   return (
     <Screen scroll={false} safeAreaBottom={false} contentStyle={styles.screen}>
-      {/* Title row */}
       <View style={styles.headerRow}>
         <Text style={styles.title}>Takvim</Text>
         <Pressable
@@ -70,7 +69,6 @@ export default function CalendarScreen() {
         </Pressable>
       </View>
 
-      {/* Month navigator */}
       <View style={styles.monthRow}>
         <Pressable
           accessibilityRole="button"
@@ -91,7 +89,6 @@ export default function CalendarScreen() {
         </Pressable>
       </View>
 
-      {/* Day picker */}
       <View style={styles.dayRow}>
         {weekDays(selected).map((day) => {
           const active = isSameDay(day, selected);
@@ -114,7 +111,6 @@ export default function CalendarScreen() {
         })}
       </View>
 
-      {/* Floor filter */}
       <View style={styles.segmented}>
         <Segment
           label="Tümü"
@@ -133,7 +129,6 @@ export default function CalendarScreen() {
         ))}
       </View>
 
-      {/* Therapist legend */}
       {therapists.length > 0 ? (
         <View style={styles.legend}>
           {therapists.map(([id, name]) => (
@@ -145,7 +140,6 @@ export default function CalendarScreen() {
         </View>
       ) : null}
 
-      {/* Grid */}
       {rooms.isPending || appointments.isPending ? (
         <SkeletonList rows={5} />
       ) : appointments.isError ? (
@@ -154,7 +148,6 @@ export default function CalendarScreen() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           <ScrollView showsVerticalScrollIndicator={false}>
             <View style={styles.grid}>
-              {/* Hour gutter */}
               <View style={styles.gutter}>
                 <View style={styles.columnHeaderSpacer} />
                 {Array.from({ length: TOTAL_SLOTS }, (_, i) => {
@@ -186,7 +179,7 @@ export default function CalendarScreen() {
                 />
               ))}
 
-              {/* Now line, drawn over every column */}
+              {/* Drawn over every column. */}
               {showsNowLine ? <NowLine columnCount={visibleRooms.length} /> : null}
             </View>
           </ScrollView>

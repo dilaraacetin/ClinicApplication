@@ -1,15 +1,10 @@
 /**
- * invite-employee — adds a colleague to the clinic (docs/04 § 2).
+ * invite-employee — adds a colleague to the clinic.
  *
- * The app cannot do this itself: creating an auth user needs the service role
- * key, which is never shipped to a device. So the client posts the form here
- * and this function does the two things only a server can do — create the user
- * and send the invitation e-mail — then hands the rest to the database.
- *
- * Who may invite, and into which clinic, is decided by `admin_invite_employee`.
- * This function passes the caller's own profile id and nothing else, so it
- * cannot name a different actor; and the RPC reads the clinic from that row,
- * so an admin cannot add someone to a clinic that is not theirs.
+ * Creates the auth user and sends the invitation (both need the service role
+ * key), then hands the rest to `admin_invite_employee`. Only the caller's own
+ * profile id is passed, and the RPC reads the clinic from that row, so an admin
+ * can neither name another actor nor invite into another clinic.
  *
  * Invoke:
  *   POST /functions/v1/invite-employee
@@ -36,11 +31,9 @@ type Payload = {
 const ROLES = ['admin', 'therapist', 'receptionist'];
 
 /**
- * Where the invitation e-mail sends the new colleague. It has to be a route the
- * app actually has — `app/(auth)/set-password.tsx` — and it has to be listed in
- * `[auth] additional_redirect_urls`, or the auth server drops it and falls back
- * to site_url, which lands them on the login screen with no way to set a
- * password.
+ * Invitation landing route (`app/(auth)/set-password.tsx`). Must be listed in
+ * `[auth] additional_redirect_urls`, or the auth server falls back to site_url
+ * and the invitee lands on the login screen with no password.
  */
 const INVITE_REDIRECT = Deno.env.get('INVITE_REDIRECT_URL') ?? 'klinikapp://set-password';
 const EMPLOYMENT_TYPES = ['full_time', 'part_time'];
@@ -61,8 +54,8 @@ function parse(payload: Payload) {
     throw new HttpError(400, 'Geçersiz çalışma tipi.');
   }
 
-  // The column types would reject a malformed row anyway, but failing here
-  // means the auth user is never created in the first place.
+  // Validated here so no auth user is created for a request the database
+  // would reject.
   const schedule = (payload.schedule ?? []).map((row) => {
     const weekday = Number(row.weekday);
     if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
@@ -77,15 +70,9 @@ function parse(payload: Payload) {
     return { weekday, starts_at: row.starts_at, ends_at: row.ends_at };
   });
 
-  /*
-   * One row per weekday (finding B13-c).
-   *
-   * work_schedules has a unique constraint on (therapist_id, weekday), so a
-   * duplicate was already impossible — but it was caught by the database after
-   * the auth user had been created, and came back as a 403 carrying a raw
-   * constraint message. The rule is the same; saying it here means the caller
-   * gets a sentence it can show, and nothing half-built is left behind.
-   */
+  // One row per weekday. work_schedules enforces this with a unique constraint,
+  // but only after the auth user exists; checking here gives a readable error
+  // and leaves nothing half-built.
   const weekdays = schedule.map((row) => row.weekday);
   const duplicate = weekdays.find((day, index) => weekdays.indexOf(day) !== index);
   if (duplicate !== undefined) {
@@ -179,8 +166,8 @@ Deno.serve((request) =>
     });
 
     if (rpcError) {
-      // The e-mail has already gone out, but an auth user with no profile can
-      // sign in to nothing at all — worse than no user. Undo it.
+      // The e-mail is already sent, but an auth user without a profile is
+      // useless, so it is removed.
       await admin.auth.admin.deleteUser(invited.user.id);
       throw new HttpError(403, rpcError.message);
     }

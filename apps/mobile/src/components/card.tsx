@@ -21,7 +21,7 @@ const toneStyles: Record<CardTone, ViewStyle> = {
   danger: { backgroundColor: colors.dangerSoft },
 };
 
-/** 16px radius, very light shadow, generous padding (docs/00-PROJE-GENEL.md § 4). */
+/** 16px radius, very light shadow, generous padding. */
 export function Card({
   children,
   tone = 'surface',

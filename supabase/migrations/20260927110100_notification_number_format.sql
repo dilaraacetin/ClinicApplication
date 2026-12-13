@@ -1,9 +1,5 @@
--- Turkish numbers in notification bodies.
---
--- The first version leaned on to_char's picture strings and produced
--- "Emre Kaya · 25.09.2026 · 1. sa" — a trailing decimal point for a whole hour
--- — and "9,300 TL", which reads as nine point three in Turkish. Both come from
--- the same mistake: a locale's separators are not a formatting mask.
+-- Turkish numbers in notification bodies: dot for thousands, comma for the
+-- decimal, no trailing separator for whole numbers ("9.300", "1 sa", "1,5 sa").
 create or replace function public.format_tr_number(p_value numeric)
 returns text
 language sql
@@ -11,7 +7,7 @@ immutable
 set search_path = ''
 as $$
   select case
-    -- A whole number keeps no decimals at all: "1 sa", not "1,0 sa".
+    -- A whole number has no decimals: "1 sa", not "1,0 sa".
     when p_value = trunc(p_value)
       then replace(to_char(trunc(p_value), 'FM999G999G999G990'), ',', '.')
     else

@@ -8,13 +8,9 @@ import { useNotificationTypes } from '@/features/notifications/api';
 import { colors, radius, spacing, typography } from '@/lib/theme';
 
 /**
- * "Bildirim nasıl görünür?" (docs/05 § 3, page 27).
- *
- * A screen whose only job is to be believed. The preferences screen promises
- * that a push carries nothing about a patient; this shows the lock screen it
- * would actually produce, using the real catalogue text rather than a mock-up
- * — so if someone ever put a name in `notification_types.push_title`, it would
- * appear here.
+ * "Bildirim nasıl görünür?": the lock screen a push actually produces. Built
+ * from the real catalogue text (`notification_types.push_title`), so a patient
+ * name added there would show up here.
  */
 export default function NotificationPreviewScreen() {
   const router = useRouter();

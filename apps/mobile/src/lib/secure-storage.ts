@@ -1,10 +1,8 @@
 /**
- * Secure storage for Supabase session tokens (KVKK technical measure:
- * tokens must be stored securely on the device — docs/00-PROJE-GENEL.md § 7.4).
- *
- * expo-secure-store caps each value at roughly 2 KB. A Supabase session can
- * exceed that, so the value is split into chunks; the chunk count lives in a
- * separate "index" key.
+ * Keychain-backed storage for Supabase session tokens; KVKK requires tokens to
+ * be stored securely on the device. expo-secure-store caps a value at ~2 KB and
+ * a session can exceed that, so values are chunked with the count in a
+ * separate key.
  */
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';

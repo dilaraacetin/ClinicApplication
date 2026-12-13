@@ -1,13 +1,6 @@
--- Two things a reminder system needs once it is actually sending (docs/01 § 6).
---
--- 1. A failed send is retried exactly once, and then somebody is told. Until
---    now a failure was written to the log and forgotten: the cron targets
---    tomorrow, so nothing ever looked at that appointment again.
---
--- 2. An appointment cancelled after its reminder went out earns a second, short
---    message. Otherwise the patient takes the morning off and travels to a
---    clinic that is not expecting them — the cheapest SMS the clinic will ever
---    send.
+-- 1. A failed reminder is retried once, then the clinic is notified.
+-- 2. An appointment cancelled after its reminder went out gets a short
+--    cancellation SMS, so the patient does not travel for nothing.
 
 -- ---------------------------------------------------------------------------
 -- Which kind of message a log row is
@@ -16,8 +9,8 @@ alter table public.sms_logs
   add column kind text not null default 'reminder'
     check (kind in ('reminder', 'cancellation'));
 
--- "One per appointment" has to mean one of each kind: an appointment that was
--- reminded and then cancelled legitimately gets two messages.
+-- One sent message per appointment and kind: a reminded-then-cancelled
+-- appointment legitimately gets two.
 drop index public.sms_logs_one_per_appointment;
 
 create unique index sms_logs_one_per_appointment
@@ -25,11 +18,8 @@ create unique index sms_logs_one_per_appointment
   where appointment_id is not null and status = 'sent';
 
 -- ---------------------------------------------------------------------------
--- Eligibility, now with a retry budget
---
--- Two failed attempts is the end of it: the first send and one retry. Beyond
--- that the problem is the account or the number, not the weather, and sending
--- again just spends money to produce the same error.
+-- Eligibility with a retry budget: the first send plus one retry. After two
+-- failures the cause is the account or the number, not a transient error.
 -- ---------------------------------------------------------------------------
 create or replace function public.reminder_candidates(p_date date)
 returns table (
@@ -86,13 +76,9 @@ revoke execute on function public.reminder_candidates(date)
   from public, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
--- Cancellations
---
--- Only for appointments whose reminder actually went out. A patient who was
--- never told about the appointment does not need to be told it is off, and
--- texting them would be the clinic's first contact being a cancellation.
---
--- The message carries no name — see buildCancellation in _shared/sms.ts.
+-- Cancellations: only for appointments whose reminder was sent. A patient
+-- never told about the appointment does not need to hear it is off.
+-- The message carries no name (see buildCancellation in _shared/sms.ts).
 -- ---------------------------------------------------------------------------
 create or replace function public.cancellation_candidates(p_within interval default '7 days')
 returns table (
@@ -129,19 +115,19 @@ as $$
   join public.clinics c on c.id = a.clinic_id
   join public.patients p on p.id = a.patient_id
   where a.status = 'cancelled'
-    -- A no-show is not a cancellation: the patient was there to not turn up.
+    -- A no-show is not a cancellation and gets no message.
     and a.updated_at > now() - p_within
-    -- Telling someone an appointment that already happened is off helps nobody.
+    -- Past appointments are not worth a cancellation message.
     and a.starts_at > now()
     and not p.sms_opt_out
     and p.phone is not null
     and length(regexp_replace(p.phone, '\D', '', 'g')) >= 10
-    -- They were told about it in the first place…
+    -- The reminder was sent…
     and exists (
       select 1 from public.sms_logs s
       where s.appointment_id = a.id and s.kind = 'reminder' and s.status = 'sent'
     )
-    -- …and have not already been told it is off.
+    -- …and no cancellation has been sent yet.
     and not exists (
       select 1 from public.sms_logs s
       where s.appointment_id = a.id and s.kind = 'cancellation' and s.status = 'sent'
@@ -179,8 +165,7 @@ as $$
     r.starts_at, r.local_time
   from public.cancellation_candidates(p_within) r
   cross join lateral public.sms_usage(r.clinic_id) u
-  -- A cancellation costs money like anything else, so it answers to the same
-  -- allowance; a loop cancelling and re-cancelling must not be unbounded.
+  -- Cancellations count against the same allowance as reminders.
   where r.queue_position <= greatest(
     least(u.daily_limit - u.used_today, u.monthly_limit - u.used_month), 0)
   order by r.starts_at;

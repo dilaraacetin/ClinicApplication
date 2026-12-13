@@ -1,12 +1,9 @@
 -- ===========================================================================
--- Team management (pgTAP) — docs/04 § 4
+-- Team management (pgTAP)
 --
--- Run with:  supabase test db
---
--- The edge functions own the auth user and the invitation e-mail; every RULE
--- lives in SQL and is asserted here. In particular: who may invite, that a
--- clinic cannot be left without an admin, and that retiring someone destroys
--- none of their work.
+-- Edge functions own the auth user and the invitation e-mail; the rules live in
+-- SQL: who may invite, a clinic always keeps an admin, and deactivating someone
+-- destroys none of their work.
 -- ===========================================================================
 
 begin;
@@ -16,11 +13,11 @@ create extension if not exists pgtap with schema extensions;
 select plan(25);
 
 -- Seeded identities used throughout:
---   b…0001 Selin Yıldırım  admin
+--   b…0001 Selma Uçar      admin
 --   b…0002 Emre Kaya       therapist
 --   b…0006 Merve Şahin     receptionist
--- An auth user for the invited employee; the edge function creates this in
--- production, and the profile row is what these functions write.
+-- Auth users for the invited employees; in production the edge function
+-- creates these.
 insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
 values
   ('a0000000-0000-0000-0000-0000000000ff',
@@ -30,9 +27,8 @@ values
    '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
    'yeni2@klinik.test', now(), now());
 
--- The seed's appointments are anchored to today's clock, so by the afternoon a
--- given therapist may have none left ahead of them. The reassignment count is
--- about future work, so this test brings its own.
+-- Seed appointments are anchored to today's clock, so a therapist may have none
+-- left by the afternoon; the reassignment count needs a future one.
 insert into public.appointments
   (clinic_id, patient_id, therapist_id, room_id, starts_at, ends_at)
 values ('c1111111-1111-1111-1111-111111111111',
@@ -158,8 +154,7 @@ select throws_ok(
   'An admin cannot deactivate their own account'
 );
 
--- Emre Kaya has future appointments in the seed; the count comes back so the
--- manager can reassign them rather than discover them later.
+-- The count is returned so the admin can reassign those appointments.
 select cmp_ok(
   (select future_appointments from public.admin_set_employee_status(
      'b0000000-0000-0000-0000-000000000001',
@@ -187,7 +182,7 @@ select isnt_empty(
   'Deactivation is recorded in the audit log'
 );
 
--- The work stays. This is the whole point of never deleting the account.
+-- Accounts are deactivated, never deleted, so the work stays.
 select isnt_empty(
   $$ select 1 from public.session_notes
      where author_id = 'b0000000-0000-0000-0000-000000000002' $$,
@@ -200,7 +195,6 @@ select isnt_empty(
   'A retired therapist''s appointments are not cancelled or deleted'
 );
 
--- …and they drop out of the live team view.
 reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}';
@@ -248,7 +242,6 @@ reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000001","role":"authenticated"}';
 
--- The roles screen forbids this in its UI; the database forbids it outright.
 select throws_ok(
   $$ update public.profiles set role = 'therapist'
      where id = 'b0000000-0000-0000-0000-000000000001' $$,

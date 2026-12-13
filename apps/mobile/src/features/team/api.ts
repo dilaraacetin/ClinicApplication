@@ -1,9 +1,6 @@
 /**
- * Team and overtime — admin only.
- *
- * The module is visible to admins alone, but that is a UI decision; the data is
- * closed off by RLS, which gives therapists their own rows and receptionists
- * none at all (docs/01-BACKEND.md § 3).
+ * Team and overtime, shown to admins only. RLS enforces it independently:
+ * therapists see their own rows, receptionists none.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toDateKey, weekStart } from '@/lib/dates';
@@ -71,11 +68,7 @@ export type TherapistDay = {
   sessionCount: number;
 };
 
-/**
- * Count of overtime records awaiting approval, for the badge on the panel's
- * "Ekip & mesai" tile (docs/02-MOBILE.md § 3.2). RLS already hides these from
- * non-admins, and the tile itself is admin-only.
- */
+/** Overtime records awaiting approval, for the badge on the "Ekip & mesai" tile. */
 export function usePendingOvertimeCount() {
   return useQuery({
     queryKey: queryKeys.pendingOvertime(),
@@ -219,11 +212,8 @@ export function useTherapistPatients(therapistId: string) {
       const rows = data ?? [];
       if (rows.length === 0) return [];
 
-      // Balances live in a view, which PostgREST cannot embed through a
-      // foreign key, so they are fetched alongside and merged by patient id.
-      // Chunked for the same reason as the patient list: the id list travels
-      // in the URL, and a therapist carrying more than about 207 patients as
-      // their primary made this request fail with 414. See selectByIds.
+      // Balances come from a view PostgREST cannot embed; fetched separately
+      // (chunked, see selectByIds) and merged by patient id.
       const balances = await selectByIds<{
         patient_id: string | null;
         used_sessions: number | null;

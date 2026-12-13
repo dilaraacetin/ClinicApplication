@@ -1,10 +1,6 @@
 /**
- * Session and profile context. Roles are read from here, but access control is
- * not merely a matter of hiding UI — it is enforced by RLS in the database
- * (docs/00-PROJE-GENEL.md § 3).
- *
- * Phase 0 only sets up the session/role plumbing; the login screen and
- * role-based routing arrive in phase 2.
+ * Session and profile context. Roles read here only shape the UI; access
+ * control is enforced by RLS in the database.
  */
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
@@ -110,14 +106,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       role: profile?.role ?? null,
       isAdmin: profile?.role === 'admin',
       signOut: async () => {
-        // Before the session goes: with it gone, RLS would refuse the delete
-        // and the next person on this device would get the previous account's
-        // pushes (docs/05 § 4, criterion 6).
+        // Must run while the session is alive, or RLS refuses the delete.
         await unregisterPush();
-        // If this device has a quick-login PIN, the current refresh token is
-        // parked behind it before the session is torn down. The sign-out then
-        // has to be `local`: the default revokes every refresh token for the
-        // user server-side, which would leave the PIN unlocking nothing.
+        // With a quick-login PIN, park the refresh token and sign out `local`:
+        // the default scope revokes all of the user's refresh tokens server-side.
         const parked = session?.refresh_token ? await parkToken(session.refresh_token) : false;
         await supabase.auth.signOut(parked ? { scope: 'local' } : undefined);
       },

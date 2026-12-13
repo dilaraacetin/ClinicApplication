@@ -1,14 +1,8 @@
--- Hold the patients_update policy to what its rationale actually claims.
---
--- The policy says a therapist may update "the clinical fields (diagnosis,
--- initial assessment)" of a patient they can access, but RLS cannot express a
--- column restriction: its WITH CHECK only guarded clinic_id, so a therapist
--- could rewrite any column. Two of those matter:
---   • primary_therapist_id — setting it to themselves converts the time-boxed
---     ±30 day substitute access into permanent ownership of the record;
---   • is_active — a therapist could hide a patient from the whole clinic.
---
--- Column-level enforcement needs a trigger, so the intent is encoded here.
+-- A therapist may update only the clinical fields of a patient. RLS cannot
+-- restrict columns, so a trigger does. Notably it blocks:
+--   • primary_therapist_id — would turn ±30 day substitute access into
+--     permanent ownership of the record;
+--   • is_active — would hide a patient from the whole clinic.
 -- Admin and receptionist are unaffected.
 
 create or replace function public.patients_restrict_therapist_columns()

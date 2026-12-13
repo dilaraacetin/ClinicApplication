@@ -12,9 +12,8 @@ const CORNER = 4;
 const GAP = 8;
 
 /**
- * Collected revenue per month. One series, so no legend — the card's title
- * names it — and the latest month is the one the eye should land on, so it
- * carries its value as a direct label.
+ * Collected revenue per month. A single series, so no legend; only the latest
+ * month carries a direct value label.
  */
 export function RevenueChart({ months }: Readonly<{ months: MonthlyRevenue[] }>) {
   const [width, setWidth] = useState(0);
@@ -43,8 +42,7 @@ export function RevenueChart({ months }: Readonly<{ months: MonthlyRevenue[] }>)
             {months.map((month, index) => {
               const height = (month.collected / max) * (CHART_HEIGHT - 8);
               const x = index * slotWidth + GAP / 2;
-              // The most recent month is the one being judged; earlier months
-              // are context, so they recede.
+              // Earlier months recede; the latest is emphasised.
               const isLatest = index === months.length - 1;
               return (
                 <Path

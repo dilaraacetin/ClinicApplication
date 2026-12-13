@@ -11,13 +11,9 @@ const PROVIDERS: { key: 'netgsm' | 'iletimerkezi'; label: string }[] = [
 ];
 
 /**
- * The clinic's own SMS account (Model B).
- *
- * The password field starts empty even when an account is already configured,
- * because there is nothing to prefill it with: the stored password is in Vault
- * and no function in the app's reach decrypts it. Saving means typing it
- * again, which is the correct trade for a credential the application should
- * never be able to show anyone.
+ * The clinic's own SMS account. The password field always starts empty: the
+ * stored password is in Vault and nothing the app can call decrypts it, so
+ * saving requires typing it again.
  */
 export function SmsAccountSheet({
   visible,

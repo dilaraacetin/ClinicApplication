@@ -46,9 +46,8 @@ export function TimelineTab({ patient, exporting, onExportClose }: TimelineTabPr
   const timeline = usePatientTimeline(patient.id);
   const measurements = usePatientMeasurements(patient.id);
   const packages = usePatientPackages(patient.id);
-  // The timeline carries an 80-character excerpt, which is right for a card and
-  // wrong for a report: § 4 asks for the full SOAP text, so the notes are
-  // fetched separately and merged in by appointment.
+  // The timeline carries only an 80-character excerpt; the report needs the full
+  // SOAP text, so notes are fetched separately and merged by appointment.
   const notes = usePatientNotes(patient.id);
   // Seeing the whole history at once is its own audited event.
   useLogTimelineView(patient.id);
@@ -61,11 +60,7 @@ export function TimelineTab({ patient, exporting, onExportClose }: TimelineTabPr
     [measurements.data],
   );
 
-  /**
-   * The room the patient is seen in most often — printed on the report as
-   * "Seans salonu". A patient who has moved rooms once should still show where
-   * they are actually treated, so this is the mode rather than the latest.
-   */
+  /** The report's "Seans salonu": the most frequent room, not the latest. */
   const usualRoom = useMemo(() => {
     const counts = new Map<string, number>();
     for (const event of timeline.data ?? []) {
@@ -111,8 +106,7 @@ export function TimelineTab({ patient, exporting, onExportClose }: TimelineTabPr
           therapistName: session.therapistName,
           roomLabel: session.roomLabel,
           isSubstitute: session.isSubstitute,
-          // Full text when the note is loaded; the excerpt is the fallback so a
-          // slow notes query degrades the report rather than emptying it.
+          // Falls back to the excerpt if the notes query has not loaded.
           subjective: note?.subjective ?? session.subjective,
           objective: note?.objective ?? null,
           assessment: note?.assessment ?? null,
@@ -128,7 +122,7 @@ export function TimelineTab({ patient, exporting, onExportClose }: TimelineTabPr
         address: clinic.data?.address ?? null,
         phone: clinic.data?.phone ?? null,
       },
-      // Filled in by the export itself, which is what assigns the number.
+      // Assigned by the export.
       reportNo: null,
       patient: {
         fullName: patient.fullName,
@@ -404,11 +398,7 @@ function EventBody({ event }: Readonly<{ event: TimelineEvent }>) {
   }
 }
 
-/**
- * The rail dot always carries the event's colour; the card stays white unless
- * the event itself is an exception worth spotting from across the list — a
- * cancellation or a new package.
- */
+/** Cards stay white except for exceptions worth spotting: cancellations and new packages. */
 const eventTones: Record<TimelineEvent['type'], { dot: string; background: string }> = {
   session_completed: { dot: colors.primary, background: colors.surface },
   package_purchased: { dot: colors.accent, background: '#FBEBE6' },

@@ -46,9 +46,8 @@ export default function TherapistDetailScreen() {
   const member = (team.data ?? []).find((item) => item.therapistId === id);
   const weekSessionCount = (week.data ?? []).reduce((sum, day) => sum + day.sessionCount, 0);
 
-  // The list screen guards the same way. RLS already limits what comes back,
-  // but a deep link should not drop a non-admin into an empty admin shell
-  // (docs/02-MOBILE.md § 2).
+  // Same guard as the list screen. RLS already limits what comes back, but a
+  // deep link should not drop a non-admin into an empty admin shell.
   if (!isAdmin) {
     return (
       <Screen>
@@ -104,7 +103,6 @@ export default function TherapistDetailScreen() {
     <Screen>
       <ScreenHeader title={member.fullName} subtitle={member.title ?? undefined} />
 
-      {/* Profile */}
       <Card>
         <View style={styles.profileRow}>
           <Avatar name={member.fullName} size={48} />
@@ -127,7 +125,6 @@ export default function TherapistDetailScreen() {
         </View>
       </Card>
 
-      {/* Weekly hours */}
       <Card>
         <Text style={styles.cardTitle}>Haftalık saatler</Text>
         <View style={styles.pills}>
@@ -140,7 +137,6 @@ export default function TherapistDetailScreen() {
         </View>
       </Card>
 
-      {/* Overtime */}
       <Card>
         <View style={styles.cardHeader}>
           <Text style={styles.cardTitle}>Ekstra mesai</Text>
@@ -160,7 +156,6 @@ export default function TherapistDetailScreen() {
         )}
       </Card>
 
-      {/* Today's sessions */}
       <Card>
         <Text style={styles.cardTitle}>Verdiği seanslar · Bugün</Text>
         {appointments.isPending ? (
@@ -184,9 +179,8 @@ export default function TherapistDetailScreen() {
           ))
         )}
 
-        {/* There is no week-sessions screen in the spec, so the link opens the
-            per-day breakdown that get_therapist_week already returns rather
-            than navigating somewhere that does not exist. */}
+        {/* There is no weekly sessions screen; the link expands the per-day
+            breakdown that get_therapist_week already returns. */}
         <Pressable
           accessibilityRole="button"
           onPress={() => setShowWeek((value) => !value)}
@@ -211,7 +205,6 @@ export default function TherapistDetailScreen() {
           : null}
       </Card>
 
-      {/* Patients */}
       <Card>
         <View style={styles.cardHeader}>
           <Text style={styles.cardTitle}>Çalıştığı hastalar</Text>

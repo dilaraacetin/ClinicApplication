@@ -49,18 +49,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The edge functions run on Deno, not Node, so the mobile job's tsc knows
-      # nothing about them. Until this job existed they were the only code in
-      # the repository that nothing typechecked — including the sender that
-      # decides whether a patient gets texted twice.
+      # The edge functions run on Deno, so the mobile job's tsc does not cover them.
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
 
-      # Formatting is deliberately NOT checked here. Prettier already formats
-      # supabase/functions/**/*.ts along with the rest of the repository, and
-      # `deno fmt` disagrees with it on several files; running both would mean
-      # each one undoing the other.
+      # No `deno fmt`: Prettier formats these files, and the two disagree.
       - name: Typecheck
         working-directory: supabase/functions
         run: deno check **/*.ts
@@ -79,19 +73,17 @@ jobs:
         with:
           version: latest
 
-      # Migrations and seed are applied from scratch, then the RLS and business
-      # rule tests run. Access control is a non-negotiable requirement, so this
-      # job runs on every pull request.
+      # Applies migrations and seed from scratch, then runs the RLS and
+      # business-rule tests.
       - name: Start the local stack
         run: supabase start
 
       - name: pgTAP tests
         run: supabase test db
 
-      # pgTAP runs one session inside one transaction, so it cannot see a rule
-      # that holds for one caller and breaks for two. Findings B1, B10 and B11
-      # were all of that kind and all passed the suite above while broken. This
-      # step opens real connections in parallel instead.
+      # pgTAP runs one session in one transaction, so it cannot catch a rule
+      # that holds for one caller and breaks for two. This step opens real
+      # parallel connections.
       - name: Concurrency checks
         run: python3 supabase/tests/concurrency/run_concurrency_checks.py
 

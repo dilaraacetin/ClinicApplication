@@ -1,16 +1,9 @@
--- Two rules about who gets a reminder, and how many (docs/01-BACKEND.md § 6).
---
--- 1. A patient who asked not to be texted is not texted. An appointment
---    reminder is a service message rather than marketing, so it needs no prior
---    consent — but a person who objects has a right to be left alone, and that
---    right needs somewhere to live.
---
--- 2. A clinic cannot send more than its daily and monthly allowance. This is a
---    circuit breaker, not a budget: the number it exists to stop is the one a
---    loop produces, not the twenty a normal day does.
---
--- Both are enforced where the question "who may be texted" is already answered,
--- so the sender has no way to disagree with them.
+-- Two limits on reminders, enforced in the eligibility query so the sender
+-- cannot bypass them:
+-- 1. SMS opt-out. A reminder is a service message and needs no prior consent,
+--    but a patient who objects is not texted.
+-- 2. Daily and monthly allowance per clinic: a circuit breaker against a
+--    sending loop, not a budget.
 
 alter table public.patients
   add column sms_opt_out boolean not null default false;
@@ -19,21 +12,14 @@ comment on column public.patients.sms_opt_out is
   'The patient asked not to receive SMS. Reminders skip them; this is not consent withdrawal for anything else.';
 
 alter table public.clinics
-  -- Roughly five times a full day's reminders, and a month of the same. A
-  -- clinic that legitimately needs more raises its own number.
+  -- About five times a full day's reminders; a clinic that needs more raises it.
   add column sms_daily_limit int not null default 100 check (sms_daily_limit >= 0),
   add column sms_monthly_limit int not null default 2000 check (sms_monthly_limit >= 0);
 
 -- ---------------------------------------------------------------------------
--- Who is eligible — one definition, two readers
---
--- The quota needs to know how many reminders were withheld, which means
--- counting the ones the sender never sees. Rather than writing the eligibility
--- rules twice and letting the two copies drift, both callers read this.
---
--- Internal: granted to nobody. `get_reminder_targets` and `sms_quota_report`
--- are security definer and owned by the same role, so they can call it; a
--- client cannot.
+-- Eligibility, shared by get_reminder_targets and sms_quota_report so the
+-- rules exist once. Granted to nobody: the two callers are security definer
+-- functions owned by the same role; clients cannot call it.
 -- ---------------------------------------------------------------------------
 create or replace function public.reminder_candidates(p_date date)
 returns table (
@@ -47,8 +33,7 @@ returns table (
   phone_masked text,
   starts_at timestamptz,
   local_time text,
-  -- Position within the clinic's own queue for the day, oldest first. The
-  -- quota keeps the earliest appointments and drops the tail.
+  -- Position in the clinic's queue for the day; the quota keeps the earliest.
   queue_position bigint
 )
 language sql
@@ -90,11 +75,8 @@ revoke execute on function public.reminder_candidates(date)
   from public, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
--- What a clinic has already spent
---
--- `sent` and `failed` both mean the provider was called and may have billed
--- for it. `skipped` never reached the provider, so it costs nothing and counts
--- for nothing.
+-- Usage so far. `sent` and `failed` both reached the provider and may have
+-- been billed; `skipped` did not and is not counted.
 -- ---------------------------------------------------------------------------
 create or replace function public.sms_usage(p_clinic uuid)
 returns table (used_today int, used_month int, daily_limit int, monthly_limit int)
@@ -119,12 +101,8 @@ $$;
 grant execute on function public.sms_usage(uuid) to service_role;
 
 -- ---------------------------------------------------------------------------
--- The sendable set
---
--- Rows past the allowance are not returned at all, rather than returned with a
--- flag. The thing the quota protects against is a bug in the sender, and a
--- sender bug that ignores a flag still sends; one that is handed a shorter
--- list cannot.
+-- The sendable set. Rows past the allowance are omitted rather than flagged:
+-- a buggy sender can ignore a flag, but not a shorter list.
 -- ---------------------------------------------------------------------------
 drop function if exists public.get_reminder_targets(date);
 
@@ -164,11 +142,8 @@ comment on function public.get_reminder_targets(date) is
   'Returns only the fields an SMS reminder may contain: patient name, phone, time, clinic name and the clinic timezone the quiet-hours guard needs. Diagnosis, notes and therapist are deliberately absent. Opted-out patients and anything past the clinic allowance are already excluded.';
 
 -- ---------------------------------------------------------------------------
--- What the quota withheld
---
--- A cap that silently drops reminders is worse than no cap: the cron targets
--- tomorrow, so a withheld reminder is not retried, it is lost. The sender
--- reports these numbers so the loss is visible rather than mysterious.
+-- What the quota withheld. The cron targets tomorrow, so a withheld reminder
+-- is lost, not retried; the sender reports these numbers to make that visible.
 -- ---------------------------------------------------------------------------
 create or replace function public.sms_quota_report(p_date date)
 returns table (

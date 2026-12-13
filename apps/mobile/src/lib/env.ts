@@ -1,7 +1,6 @@
 /**
- * Environment variables. These point at the self-hosted Supabase instance
- * located in Türkiye; we never connect to an instance hosted abroad
- * (see docs/00-PROJE-GENEL.md § 2).
+ * Environment variables. They must point at the self-hosted Supabase instance in
+ * Türkiye; data is never sent to an instance hosted abroad.
  */
 import Constants from 'expo-constants';
 

@@ -31,8 +31,7 @@ export function useSignIn() {
       const { error } = await supabase.auth.signInWithPassword({ email: address, password });
 
       if (error) {
-        // Supabase messages are English and leak whether the address exists.
-        // The user gets one neutral sentence instead.
+        // Supabase messages are English and reveal whether the address exists.
         throw new Error('E-posta veya şifre hatalı.');
       }
 
@@ -50,8 +49,7 @@ export function useRememberedEmail() {
   return useQuery({
     queryKey: queryKeys.rememberedEmail,
     queryFn: async () => (await readRememberedEmail()) ?? '',
-    // The login screen renders before this resolves; a stale value is worse
-    // than none, so it is always refetched.
+    // Always refetched: a stale value is worse than none.
     staleTime: 0,
   });
 }
@@ -97,8 +95,7 @@ export function usePinSignIn() {
       });
 
       if (error) {
-        // The parked token has expired or been revoked elsewhere. Clearing it
-        // is what keeps the PIN screen from offering a door that cannot open.
+        // The parked token expired or was revoked; stop offering the PIN screen.
         await clearQuickLogin();
         throw new PinError('Hızlı giriş süresi dolmuş. Şifrenizle giriş yapın.', 0);
       }
@@ -110,9 +107,8 @@ export function usePinSignIn() {
 }
 
 /**
- * Password reset. Supabase deliberately answers the same way whether or not
- * the address exists, and so does this — the screen must not become a way to
- * find out who works at the clinic.
+ * Password reset. Answers the same whether or not the address exists, so the
+ * screen cannot be used to find out who works at the clinic.
  */
 export function useResetPassword() {
   return useMutation({

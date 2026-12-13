@@ -1,12 +1,8 @@
 -- ===========================================================================
--- SEED 04 — Patient measurements
+-- Seed 04: patient measurements (development only, fictional figures)
 --
--- DEVELOPMENT ONLY. Fictional figures.
---
--- Ayşe Yılmaz gets a run of weekly weights so the timeline's chart has
--- something to draw (it needs three readings before it appears), plus a pain
--- score trending down alongside her sessions. A few other patients get single
--- readings so the timeline is not uniformly rich.
+-- Ayşe Yılmaz gets weekly weights (the timeline chart needs three readings) and
+-- a falling pain score; a few others get single readings.
 -- ===========================================================================
 
 insert into public.patient_measurements

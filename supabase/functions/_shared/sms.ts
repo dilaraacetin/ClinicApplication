@@ -1,11 +1,7 @@
 /**
- * SMS providers.
- *
- * Only Turkish providers are used: a reminder carries a patient's name and
- * phone number, so it must not leave the country (docs/00-PROJE-GENEL.md § 2).
- *
- * Every provider takes the same input and returns the same result, so swapping
- * one for another is an environment variable, not a code change.
+ * SMS providers, all Turkish: a reminder carries a patient's name and phone
+ * number, so under KVKK it must not leave the country. Providers share one
+ * interface, so switching is a configuration change.
  */
 
 export type SmsMessage = {
@@ -15,12 +11,9 @@ export type SmsMessage = {
 };
 
 /**
- * The three outcomes, named to match `sms_logs.status` exactly.
- *
- * `skipped` is not a failure: nothing was sent and nothing went wrong, which is
- * what the dry-run provider does. It matters that the two are different,
- * because a `sent` row permanently bars the appointment from being texted
- * again — so a dry run that reported `sent` would silently burn the reminder.
+ * Matches `sms_logs.status`. `skipped` means nothing was sent and nothing went
+ * wrong (dry run); it must differ from `sent`, because a `sent` row permanently
+ * bars the appointment from being texted again.
  */
 export type SmsResult =
   | { status: 'sent'; providerMessageId: string | null }
@@ -28,11 +21,8 @@ export type SmsResult =
   | { status: 'failed'; error: string };
 
 /**
- * What the network later said about a message we already sent.
- *
- * Separate from SmsResult on purpose: "the provider accepted it" and "the
- * handset received it" are different facts, and only the first one is known at
- * send time.
+ * The network's later verdict on a sent message. Separate from SmsResult:
+ * provider acceptance is known at send time, handset delivery only later.
  */
 export type DeliveryReport = {
   status: 'waiting' | 'delivered' | 'undelivered';
@@ -44,11 +34,7 @@ export type DeliveryReport = {
 export type SmsProvider = {
   name: string;
   send(message: SmsMessage): Promise<SmsResult>;
-  /**
-   * Asks what became of a message. Optional: a provider we have not taught to
-   * do this simply leaves its messages un-reported rather than blocking the
-   * feature for the ones we have.
-   */
+  /** Optional; providers without it leave their messages un-reported. */
   queryDelivery?(providerMessageId: string): Promise<DeliveryReport>;
 };
 
@@ -72,36 +58,21 @@ export function normalisePhone(phone: string): string {
 }
 
 /**
- * A Turkish mobile line: country code, then `5`, then nine digits.
- *
- * The clinic's own landline is a perfectly valid thing to have in a patient
- * record, and texting it fails at the provider while still being billed as an
- * attempt. Checking here rather than in SQL means there is one definition of
- * what a number looks like — `normalisePhone` runs first and this reads its
- * output.
+ * A Turkish mobile line: country code, `5`, nine digits. A landline is valid in
+ * a patient record but texting it fails and is still billed. Expects the output
+ * of `normalisePhone`, so the number format is defined in one place.
  */
 export function isMobileNumber(normalised: string): boolean {
   return /^905\d{9}$/.test(normalised);
 }
 
 /**
- * Netgsm's GET endpoint. It answers with a short code rather than JSON: a
- * two-part `00 <message id>` means accepted, anything else is an error code.
+ * Netgsm's GET endpoint. Answers with a short code, not JSON: `00 <message id>`
+ * means accepted, anything else is an error code.
  *
- * ON THE MISSING `filter` PARAMETER — do not "fix" this.
- *
- * Netgsm's `filter` is not a message-type flag. It switches on İYS consent
- * checking for COMMERCIAL content: `11` for commercial messages to an
- * individual, `12` for commercial messages to a trader. Omitting it means no
- * İYS check is applied, which is correct here — an appointment reminder is a
- * service message, not marketing, and needs no prior commercial consent.
- *
- * Sending `filter=11` would put reminders through the commercial-consent
- * check, and every patient who has not opted in to marketing would stop
- * receiving them. The absence of this parameter is the feature.
- *
- * Classifying a message as service or commercial is the sender's own legal
- * responsibility; Netgsm only acts on what it is told.
+ * `filter` is omitted on purpose. It enables İYS commercial-consent checking
+ * (`11` individual, `12` trader); reminders are service messages, and with it
+ * every patient not opted in to marketing would stop receiving them.
  */
 function netgsm(config: SmsConfig): SmsProvider {
   const url = config.apiUrl ?? 'https://api.netgsm.com.tr/sms/send/get';
@@ -133,11 +104,9 @@ function netgsm(config: SmsConfig): SmsProvider {
     },
 
     /*
-     * GET /sms/report, one bulkid at a time (type=0).
-     *
-     * The answer is not JSON: rows separated by `<br>`, each one
-     * `bulkid cepno durum operator uzunluk tarih saat hatakod`. A response that
-     * is a single short number is an error code instead.
+     * GET /sms/report, one bulkid at a time (type=0). Rows are separated by
+     * `<br>`, each `bulkid cepno durum operator uzunluk tarih saat hatakod`;
+     * a single short number is an error code.
      */
     async queryDelivery(providerMessageId) {
       const reportUrl = config.reportUrl ?? 'https://api.netgsm.com.tr/sms/report';
@@ -165,8 +134,7 @@ function netgsm(config: SmsConfig): SmsProvider {
         return { status: 'waiting', code: first, detail: `Rapor alınamadı (${first})` };
       }
 
-      // One message, so one row; a bulkid covering several numbers would return
-      // several, and the first is the one we sent.
+      // One message per bulkid, so the first row is the one sent.
       const row = body.split('<br>')[0]?.trim() ?? '';
       const fields = row.split(/\s+/);
       const deliveryCode = fields[2] ?? '';
@@ -181,9 +149,8 @@ function netgsm(config: SmsConfig): SmsProvider {
 }
 
 /**
- * Netgsm's delivery status codes, from their own SMS package
- * (github.com/netgsm1/sms, src/SmsSend.php). Kept in Turkish because that is
- * what an admin reads in the SMS log.
+ * Netgsm delivery status codes (github.com/netgsm1/sms, src/SmsSend.php).
+ * Details are Turkish because admins read them in the SMS log.
  */
 const NETGSM_DELIVERY: Record<string, { status: DeliveryReport['status']; detail: string }> = {
   '0': { status: 'waiting', detail: 'İletilmeyi bekliyor' },
@@ -246,14 +213,9 @@ function iletiMerkezi(config: SmsConfig): SmsProvider {
 }
 
 /**
- * Sends nothing and says so. This is the default, so a misconfigured deployment
- * cannot text real patients by accident — a provider has to be chosen on
- * purpose.
- *
- * It reports `skipped`, never `sent`. Reporting `sent` would write a log row
- * that `get_reminder_targets` treats as "already texted", so every appointment
- * a dry run touched would be barred from ever receiving a real reminder — the
- * failure mode of a deployment that was in dry-run without anyone noticing.
+ * Default provider: sends nothing, so a misconfigured deployment cannot text
+ * patients. Reports `skipped`, never `sent`, which `get_reminder_targets` would
+ * treat as already texted.
  */
 function dryRun(): SmsProvider {
   return {
@@ -279,10 +241,7 @@ export function createProvider(config: SmsConfig): SmsProvider {
   }
 }
 
-/**
- * The reminder text (docs/01-BACKEND.md § 6). It carries a name, a time and
- * the clinic — never a diagnosis, a note or a therapist.
- */
+/** Name, time and clinic only — never a diagnosis, a note or a therapist. */
 export function buildReminder(input: {
   patientName: string;
   time: string;
@@ -292,13 +251,8 @@ export function buildReminder(input: {
 }
 
 /**
- * The cancellation text.
- *
- * No name, deliberately. The recipient knows who they are, and a number that
- * has changed hands — the usual reason a clinic's records go stale — should not
- * hand a stranger a patient's name along with the fact that they had an
- * appointment. The reminder still carries one; whether it should is the open
- * question the character-cost test settles.
+ * No patient name: a number that has changed hands should not reveal to a
+ * stranger that the patient had an appointment.
  */
 export function buildCancellation(input: { time: string; clinicName: string }): string {
   return `${input.time} randevunuz iptal edilmiştir. ${input.clinicName}`;

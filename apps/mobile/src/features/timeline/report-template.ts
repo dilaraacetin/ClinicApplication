@@ -1,17 +1,9 @@
 /**
- * The printed patient report (docs/03-TIMELINE-PDF.md § 4).
- *
- * Produced on the device with expo-print and shared through the system sheet —
- * the file never reaches a server, which keeps a patient's whole history off
- * the network.
- *
- * Three rules are load-bearing:
- *  - When financials are off, no amount appears anywhere. A report going to a
- *    doctor should not carry the patient's debt.
- *  - Every page carries the sensitive-data notice, the date, who produced it
- *    and the report number.
- *  - Everything drawn here comes from recorded data. The report never infers a
- *    clinical judgement the notes do not state.
+ * The printed patient report, rendered on the device with expo-print and shared
+ * through the system sheet; the file never reaches a server.
+ *  - With financials off, no amount appears anywhere.
+ *  - Every page carries the sensitive-data notice, date, author and report number.
+ *  - Only recorded data is shown; no clinical judgement is inferred.
  */
 import type { MeasurementKind } from './api';
 
@@ -56,10 +48,7 @@ export type ReportMeasurement = {
 
 export type ReportData = {
   clinic: { name: string; address: string | null; phone: string | null };
-  /**
-   * `2026-0184-R07`, handed back by log_patient_export — null only if the
-   * report is built outside that path (the render check does this).
-   */
+  /** `2026-0184-R07` from log_patient_export; null only outside that path (render check). */
   reportNo: string | null;
   patient: {
     fullName: string;
@@ -127,7 +116,7 @@ const genderLabels: Record<'female' | 'male' | 'other', string> = {
 
 const KIND_ORDER: MeasurementKind[] = ['weight', 'height', 'pain_score', 'lumbar_flexion'];
 
-/** The two series the design plots; the rest stay in the table. */
+/** The two charted series; the rest appear only in the table. */
 const CHART_KINDS: MeasurementKind[] = ['weight', 'pain_score'];
 
 const MINUS = '−';
@@ -188,7 +177,7 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** One kind's readings, oldest first — the shape every summary here wants. */
+/** One kind's readings, oldest first. */
 function series(rows: ReportMeasurement[], kind: MeasurementKind): ReportMeasurement[] {
   return rows
     .filter((row) => row.kind === kind)
@@ -200,7 +189,7 @@ function signed(delta: number, suffix: string): string {
   return `${sign}${formatNumber(Math.abs(delta))}${suffix}`;
 }
 
-/** A day's readings on one row, one column per kind — a clinician reads across. */
+/** A day's readings on one row, one column per kind. */
 function pivotMeasurements(rows: ReportMeasurement[]): {
   kinds: MeasurementKind[];
   days: { date: string; values: Partial<Record<MeasurementKind, number>> }[];
@@ -217,7 +206,7 @@ function pivotMeasurements(rows: ReportMeasurement[]): {
 
   const days = [...byDay.entries()]
     .map(([date, values]) => ({ date, values }))
-    // Newest first, as the design shows.
+    // Newest first.
     .sort((a, b) => b.date.localeCompare(a.date));
 
   return { kinds, days };
@@ -255,11 +244,8 @@ function section(title: string, body: string): string {
 }
 
 /**
- * One summary card: first reading, latest reading and the difference.
- *
- * Only pain is coloured. A falling VAS is unambiguously an improvement, while
- * a falling weight may be the goal or may be a warning sign — the report does
- * not guess, so every other delta stays in plain ink.
+ * One summary card: first reading, latest reading and the difference. Only pain
+ * is coloured: a falling VAS is always an improvement, a falling weight may not be.
  */
 function trendCard(kind: MeasurementKind, rows: ReportMeasurement[]): string {
   const ofKind = series(rows, kind);
@@ -301,12 +287,8 @@ function sessionCard(used: number, total: number): string {
 }
 
 /**
- * A sparkline as inline SVG.
- *
- * expo-print cannot run scripts and no chart library would survive the trip to
- * a PDF, so the path is computed here and written as static geometry. Weight is
- * drawn solid and pain dashed, so the two read apart in a black-and-white
- * printout as well as in colour.
+ * A sparkline as static inline SVG, since expo-print cannot run scripts. Weight
+ * is solid and pain dashed so they stay distinct in black-and-white prints.
  */
 function sparkline(kind: MeasurementKind, rows: ReportMeasurement[]): string {
   const ofKind = series(rows, kind);
@@ -320,7 +302,7 @@ function sparkline(kind: MeasurementKind, rows: ReportMeasurement[]): string {
   const values = ofKind.map((row) => row.value);
   const min = Math.min(...values);
   const max = Math.max(...values);
-  // A flat series would divide by zero; drawing it down the middle is honest.
+  // Avoids dividing by zero for a flat series.
   const span = max - min || 1;
 
   const points = ofKind.map((row, index) => {
@@ -436,8 +418,7 @@ export function buildReportHtml(data: ReportData, options: ReportOptions): strin
         )
       : '';
 
-  // The change column tracks one kind — a single column cannot speak for four —
-  // so the heading names which one.
+  // The change column tracks a single kind, named in its heading.
   const deltaKind = pivot.kinds.includes('weight') ? 'weight' : pivot.kinds[0];
   const deltaByDay = new Map<string, number | null>();
   if (deltaKind) {
@@ -525,8 +506,7 @@ export function buildReportHtml(data: ReportData, options: ReportOptions): strin
         )
       : '';
 
-  // Financials are off by default and, when off, no amount is rendered at all —
-  // not the price, not the balance, not even the column.
+  // Financials are off by default; when off, no amount or amount column is rendered.
   const packages =
     data.packages.length > 0
       ? section(
@@ -569,14 +549,9 @@ export function buildReportHtml(data: ReportData, options: ReportOptions): strin
 <head>
 <meta charset="utf-8" />
 <style>
-  /* expo-print on iOS renders through WKWebView, which ignores @page margins
-     and margin boxes entirely — the first build came out with text touching
-     both paper edges and no footer at all. So the margins are the document's
-     own padding, and the footer repeats through a <tfoot>, which both print
-     engines reserve space for and reprint on every page.
-
-     The same limitation rules out a page counter: WKWebView has no counter(page)
-     in print, so the footer carries the report number instead of "Sayfa 1 / 2". */
+  /* WKWebView (expo-print on iOS) ignores @page margins and margin boxes, so the
+     margins are body padding and the footer repeats via <tfoot>. It also has no
+     counter(page), so the footer shows the report number instead of page numbers. */
   @page { size: A4; margin: 0; }
   * { box-sizing: border-box; }
   body {
@@ -760,7 +735,7 @@ function identityCell(key: string, value: string): string {
   return `<div class="cell"><div class="key">${escapeHtml(key)}</div><div class="val">${value}</div></div>`;
 }
 
-/** The design prints the SOAP letter alone; spelling it out only crowds the line. */
+/** Only the SOAP letter is printed, not the full word. */
 function soapRow(letter: string, value: string | null): string {
   if (!value?.trim()) return '';
   return `

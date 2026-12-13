@@ -1,54 +1,22 @@
 -- ===========================================================================
--- Finding B2 from docs/test-raporu-2026-10-02.md
+-- RLS performance at clinic scale. The rules are unchanged; only where they
+-- are evaluated moves:
+--   1. session helpers run once per query instead of once per row;
+--   2. the per-row can_access_patient() becomes one set of ids;
+--   3. payments rely on the package's own policy;
+--   4. patient_balances aggregates payments once instead of per patient.
 --
--- The access rules were right and ran in the wrong place. A policy that calls
--- current_clinic_id() unwrapped is re-evaluated for every row Postgres
--- considers, so the cost of checking who you are was multiplied by the size of
--- the clinic. 42 of 45 policies did this.
---
--- Measured on a generated two-year clinic (2.000 patients, 21.000
--- appointments, 9.343 notes, 5.404 payments, 57.208 audit rows) with
--- supabase/tests/benchmark/bench_rls.py, before this migration:
---
---   therapist  revenue summary   5.074 ms      admin  742 ms
---   therapist  day summary       1.632 ms      admin  428 ms
---   therapist  patient balances  1.250 ms      admin  257 ms
---
--- The therapist is worst off because their policies also call
--- can_access_patient() per row, and that function runs a subquery of its own.
--- The numbers match the report closely enough to treat its measurement as
--- independently confirmed.
---
--- Four changes, in increasing order of how much thought they need:
---   1. wrap the helpers so they run once per query;
---   2. turn the per-row can_access_patient() into one set of ids;
---   3. let payments lean on the package's own policy;
---   4. stop patient_balances correlating a subquery per patient.
---
--- NOTHING here changes who may read what. That is not a hope: bench_rls.py
--- records a checksum of every row id each role can see in every table, and
--- `compare` fails if a single one moves.
---
--- The report also suggested narrowing the day summary's balance computation to
--- "only the patients needed". That one does not apply — the summary counts how
--- many patients in the clinic are running out of sessions and what the clinic
--- is owed in total, so every patient IS needed. It gets faster here because
--- the view underneath it does.
+-- supabase/tests/benchmark/bench_rls.py checksums the row ids each role can
+-- see in every table; `compare` fails if any visibility changes.
 -- ===========================================================================
 
 -- ---------------------------------------------------------------------------
--- 1 & 2 · the helpers, and the set that replaces the per-row call
+-- 1 & 2 · `(select f())` is an InitPlan: Postgres runs it once before the scan.
+-- Written bare, f() runs for every row examined.
 --
--- `(select f())` is not a style preference. An expression with no Var in it is
--- an InitPlan: Postgres runs it once, before the scan, and substitutes the
--- answer. Written bare, f() is a function call inside the row filter and runs
--- again for every row examined.
---
--- can_access_patient(id) cannot be wrapped that way, because it takes the
--- row's own id and so genuinely depends on the row. The fix is to invert it:
--- ask once which patients the caller may touch, then test membership.
--- accessible_patient_ids() is the same three rules in the same order as
--- can_access_patient, which stays for the RPCs that ask about one patient.
+-- can_access_patient(id) depends on the row, so it cannot be hoisted; instead
+-- accessible_patient_ids() returns the caller's patients once and policies test
+-- membership. Same three rules as can_access_patient, which stays for RPCs.
 -- ---------------------------------------------------------------------------
 create or replace function public.accessible_patient_ids()
 returns setof uuid
@@ -77,16 +45,14 @@ $$;
 
 comment on function public.accessible_patient_ids() is
   'Every patient the current caller may read, as a set. The policies test '
-  'membership of this instead of calling can_access_patient() once per row '
-  '(finding B2). Same three rules as can_access_patient, which remains for '
-  'callers asking about a single patient.';
+  'membership of this instead of calling can_access_patient() once per row. '
+  'Same three rules as can_access_patient, which remains for callers asking '
+  'about a single patient.';
 
--- Session-scoped like the other readers: an unauthenticated caller has no
--- clinic, so this returns nothing to one.
+-- Session-scoped: an unauthenticated caller has no clinic and gets nothing.
 grant execute on function public.accessible_patient_ids() to authenticated;
 
--- An index for the membership test's own subquery. Without it, every call
--- scans patients to find the therapist's own.
+-- Avoids a patients scan when finding a therapist's own patients.
 create index if not exists patients_primary_therapist_idx
   on public.patients (primary_therapist_id)
   where is_active;
@@ -190,15 +156,9 @@ alter policy patient_packages_write on public.patient_packages
 -- ---------------------------------------------------------------------------
 -- 3 · payments
 --
--- The old policy ran an EXISTS against patient_packages for every payment row,
--- and that EXISTS called can_access_patient inside it — a subquery per row,
--- each running a subquery of its own. The report measured the result: a
--- therapist reading patient_balances evaluated the check 13.498 times.
---
--- A payment is visible exactly when its package is, and patient_packages has
--- its own policy saying so. Referring to the table lets Postgres resolve that
--- policy once into a hashed set of package ids. The rule is unchanged; it is
--- simply stated once instead of being recomputed per row.
+-- A payment is visible exactly when its package is. Selecting from
+-- patient_packages applies that table's policy once, as a hashed set of
+-- package ids, instead of a per-row EXISTS.
 -- ---------------------------------------------------------------------------
 alter policy payments_select on public.payments
   using (
@@ -258,8 +218,7 @@ alter policy session_notes_delete on public.session_notes
 -- ---------------------------------------------------------------------------
 -- note_amendments
 --
--- The EXISTS stays: an amendment is visible when its note is, and that is
--- session_notes' own policy talking. Only the clinic check needed wrapping.
+-- An amendment is visible when its note is, through session_notes' own policy.
 -- ---------------------------------------------------------------------------
 alter policy note_amendments_select on public.note_amendments
   using (
@@ -310,7 +269,7 @@ alter policy patient_measurements_delete on public.patient_measurements
   );
 
 -- ---------------------------------------------------------------------------
--- The clinic's own furniture: one check each, now hoisted out of the scan
+-- Clinic, floors, rooms and package definitions
 -- ---------------------------------------------------------------------------
 alter policy clinics_select on public.clinics
   using (id = (select public.current_clinic_id()));
@@ -402,18 +361,10 @@ alter policy sms_logs_select on public.sms_logs
 -- ---------------------------------------------------------------------------
 -- 4 · patient_balances
 --
--- The balance column ended in a correlated subquery: for each patient, go and
--- total that patient's payments. One patient is nothing; a clinic-wide screen
--- is one scan of the payments table per patient, and EXPLAIN showed the
--- subquery running with loops equal to the row count. The report attributed
--- 4,4 of 5,1 seconds to it.
---
--- Pre-aggregating payments once and joining costs a single pass. `paid` is in
--- the GROUP BY because Postgres will not infer that a subquery joined on p.id
--- yields one row per patient, and min()/max() around it would only hide that.
---
--- The view stays security_invoker, so each role still aggregates exactly the
--- payments its own policy lets it see.
+-- Payments are pre-aggregated once and joined, rather than totalled by a
+-- correlated subquery per patient. `paid.amount` is in the GROUP BY because
+-- Postgres cannot infer the subquery yields one row per patient.
+-- security_invoker: each role aggregates only the payments it may see.
 -- ---------------------------------------------------------------------------
 create or replace view public.patient_balances
 with (security_invoker = true) as

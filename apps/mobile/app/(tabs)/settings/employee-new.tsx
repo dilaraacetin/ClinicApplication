@@ -54,7 +54,7 @@ function formatHours(minutes: number): string {
   return new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 }).format(hours);
 }
 
-/** Employee invitation form (docs/04 § 3.2). */
+/** Employee invitation form. */
 export default function NewEmployeeScreen() {
   const router = useRouter();
   const { isAdmin } = useSession();

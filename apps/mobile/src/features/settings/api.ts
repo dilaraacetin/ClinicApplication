@@ -1,9 +1,6 @@
 /**
- * Admin settings: work schedules, roles and package definitions
- * (docs/02-MOBILE.md § 3.11).
- *
- * Every mutation here is admin-only at the database level. The screens hide
- * them from other roles as a courtesy; RLS is what actually refuses the write.
+ * Admin settings: work schedules, roles and package definitions. Every mutation
+ * is admin-only in RLS; the screens hiding them from other roles is cosmetic.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Role } from '@/features/auth/session';
@@ -11,10 +8,8 @@ import { queryKeys } from '@/lib/query-keys';
 import { supabase } from '@/lib/supabase';
 
 /**
- * RLS filters rows instead of raising, so an UPDATE a role is not allowed to
- * make touches zero rows and still comes back successful. Admin writes go
- * through here so a refused change is reported as a failure rather than a
- * silent no-op.
+ * RLS filters rows instead of raising, so a refused UPDATE succeeds with zero
+ * rows. This turns that silent no-op into an error.
  */
 function assertChanged(rows: unknown[] | null, message: string): void {
   if (!rows || rows.length === 0) {
@@ -57,10 +52,7 @@ export function useWorkSchedules() {
   });
 }
 
-/**
- * One schedule row per therapist and weekday — the table's unique constraint
- * says so — which makes an upsert the natural write.
- */
+/** Upsert: the table is unique on (therapist_id, weekday). */
 export function useSaveWorkSchedule() {
   const queryClient = useQueryClient();
 

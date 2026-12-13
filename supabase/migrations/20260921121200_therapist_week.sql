@@ -1,12 +1,6 @@
--- Per-day figures behind the therapist detail screen's weekly chart
--- (docs/02-MOBILE.md § 3.10).
---
--- `get_team_overview` returns one weekly total per therapist, which is enough
--- for the team list but not for the day-by-day bars. This function returns the
--- seven days of a week for one therapist, so the chart is a single round trip.
---
--- `security invoker`, like the other RPCs: a therapist sees only their own
--- appointments and overtime, an admin sees everyone's.
+-- Per-day figures for the therapist detail screen's weekly chart: the seven days
+-- of a week for one therapist (`get_team_overview` only has weekly totals).
+-- `security invoker`: a therapist sees only their own data, an admin everyone's.
 
 create or replace function public.get_therapist_week(
   p_therapist_id uuid,

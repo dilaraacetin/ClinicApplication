@@ -1,20 +1,14 @@
 /**
- * send-notifications — drains the notification queue, and runs the scheduled
- * generators (docs/05 § 2).
+ * send-notifications — drains the notification queue and runs the scheduled
+ * generators.
  *
- * The `notifications` table IS the queue: a trigger writes a row, this function
- * picks up the ones that have not been pushed yet. That is deliberate rather
- * than calling out from the trigger itself — the service role key stays in
- * supabase/docker/.env instead of inside the database, the same reasoning as
- * send-reminders, and a push that fails while the phone network is down is
- * retried on the next tick instead of being lost.
+ * The `notifications` table is the queue; pushing from here rather than from a
+ * trigger keeps the service role key out of the database and lets a failed
+ * push retry on the next tick.
  *
- * THE PRIVACY RULE
- *
- * The push text is read from `notification_types`, one fixed sentence per type.
- * The notification's own title and body — which do carry the patient's name —
- * are never put in the message. They stay in the row, on our server, behind
- * RLS, and the app fetches them when the person opens the notification centre.
+ * Privacy: the push text is the fixed `notification_types` sentence. The row's
+ * own title and body carry the patient's name and never leave the server; the
+ * app reads them through RLS.
  *
  * Invoke:
  *   POST /functions/v1/send-notifications
@@ -60,8 +54,7 @@ Deno.serve(async (request) => {
     return Response.json({ error: 'Sunucu yapılandırması eksik.' }, { status: 500 });
   }
 
-  // The generators and the queue view are granted to service_role alone, so a
-  // user token gets nothing anyway; this just fails early and clearly.
+  // The RPCs are granted to service_role only; this just fails early.
   const authorization = request.headers.get('Authorization') ?? '';
   if (authorization !== `Bearer ${serviceRoleKey}`) {
     return Response.json({ error: 'Yetkisiz.' }, { status: 401 });
@@ -103,8 +96,7 @@ Deno.serve(async (request) => {
     for (const token of row.tokens) {
       messages.push({
         to: token,
-        // Straight from the catalogue. Nothing from `row.title` or `row.body`
-        // is allowed anywhere near this object.
+        // Catalogue text only; never `row.title` or `row.body`.
         title: row.push_title,
         body: row.push_body,
         data: { deep_link: row.deep_link, notification_id: row.id },
@@ -114,15 +106,13 @@ Deno.serve(async (request) => {
 
   const outcomes = messages.length > 0 ? await sendPush(messages) : [];
 
-  // One dead phone gets a message per queued notification, so the same token
-  // comes back several times; the count should say devices, not attempts.
+  // A token repeats once per queued notification; count devices, not attempts.
   const dead = [...new Set(outcomes.filter((outcome) => outcome.unregistered).map((o) => o.token))];
   if (dead.length > 0) {
     await admin.from('device_tokens').delete().in('expo_push_token', dead);
   }
 
-  // Every row is stamped, including the ones with no device: without a phone
-  // there is nothing to retry, and the notification is already in the centre.
+  // Rows with no device are stamped too: there is nothing to retry.
   if (rows.length > 0) {
     await admin.rpc('mark_notifications_pushed', { p_ids: rows.map((row) => row.id) });
   }

@@ -24,11 +24,9 @@ import { formatDate, formatTime } from '@/lib/format';
 import { colors, radius, spacing, typography } from '@/lib/theme';
 
 /**
- * Reassigning what a retiring therapist leaves behind (docs/04 § 3.3).
- *
- * Deactivating does not cancel these: the patients still have an appointment,
- * and dropping them quietly would be the app making a decision the clinic has
- * to make. So they are listed, and moved one at a time.
+ * Reassigns a deactivated therapist's upcoming appointments. Deactivation does
+ * not cancel them, since that decision belongs to the clinic; they are listed
+ * here and moved one at a time.
  */
 export default function ReassignScreen() {
   const { therapistId } = useLocalSearchParams<{ therapistId: string }>();

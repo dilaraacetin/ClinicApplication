@@ -19,7 +19,7 @@ import { formatDateMedium, formatDateShort } from '@/lib/format';
 import { roleLabels } from '@/lib/labels';
 import { colors, radius, spacing, typography } from '@/lib/theme';
 
-/** Team management (docs/04 § 3.1) — the clinic's own staff list. */
+/** Team management: the clinic's own staff list. */
 export default function EmployeesScreen() {
   const router = useRouter();
   const { isAdmin } = useSession();
