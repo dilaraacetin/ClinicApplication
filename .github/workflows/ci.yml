@@ -30,6 +30,13 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # Typed routes live in .expo/types, which `expo start` writes and git
+      # ignores. Without them useSegments() is typed as [string] and route
+      # strings are not checked.
+      - name: Generate route types
+        working-directory: apps/mobile
+        run: npx expo customize tsconfig.json
+
       - name: Typecheck
         run: npm run typecheck
 
