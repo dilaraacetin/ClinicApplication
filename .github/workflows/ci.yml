@@ -48,7 +48,18 @@ jobs:
 
       # The backup script handles patient data; silent failures are not acceptable.
       - name: shellcheck
-        run: shellcheck supabase/backup/backup.sh supabase/cron/send-reminders.sh
+        run: >-
+          shellcheck -x
+          supabase/backup/backup.sh
+          supabase/cron/send-reminders.sh
+          supabase/cron/send-notifications.sh
+          supabase/scripts/lib/env.sh
+          supabase/tests/ops/env_loading_test.sh
+
+      # Runs the scripts against a copy of upstream's .env.example, which
+      # `source` cannot read; docker and curl are stubbed.
+      - name: Ops scripts read docker/.env
+        run: bash supabase/tests/ops/env_loading_test.sh
 
   functions:
     name: Edge functions — typecheck and lint

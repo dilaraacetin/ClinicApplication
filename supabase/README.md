@@ -76,6 +76,35 @@ Default addresses: API `http://localhost:8000`, Studio `http://localhost:8000`
 5. Do not expose the database port (5432); only 443.
 6. Wire `backup/backup.sh` into a daily cron job.
 
+### Checking an existing server
+
+Until the ops scripts stopped sourcing `.env`, a `.env` made from upstream's
+template stopped `backup.sh`, `send-reminders.sh` and `send-notifications.sh`
+on their first line, so a server set up before then may have no backups. The
+paths below follow the crontab examples in `cron/README.md`.
+
+```bash
+sudo crontab -l | grep klinikapp                      # the jobs are installed
+
+# Newest backups, here and on the mirror: one per night, from 03:15 today
+ls -lt /opt/klinikapp/supabase/backup/dumps | head -n 4
+ls -lt "$MIRROR" | head -n 4   # MIRROR=BACKUP_MIRROR_DIR from the crontab line
+gzip -t "$(ls -t /opt/klinikapp/supabase/backup/dumps/*.sql.gz | head -n 1)" && echo intact
+
+# Each night's run ends with "removed backups older than …"
+tail -n 5 /var/log/klinikapp-backup.log
+
+# Any hit means a script stopped while reading .env
+grep -c 'command not found' /var/log/klinikapp-*.log
+
+tail -n 5 /var/log/klinikapp-reminders.log            # a JSON summary per run
+grep -E 'daily_agenda|daily_summary' /var/log/klinikapp-notifications.log | tail -n 4
+```
+
+Empty per-minute queue drains are not logged, so a quiet notifications log is
+normal; the 07:30 and 20:00 generator runs always leave a line. A missing log
+file means the job has never run.
+
 ## Mobile types
 
 After a schema change, regenerate the TypeScript types:
