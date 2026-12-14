@@ -1,4 +1,4 @@
-# KlinikApp
+# KlinikApp — Development guide
 
 In-clinic patient management app for a physiotherapy and reformer pilates
 clinic. Its users are the clinic owner/admin, physiotherapists and the
@@ -21,9 +21,12 @@ This is an npm workspaces monorepo; dependencies are installed from the root.
 ```bash
 npm install
 
-# Data layer — see supabase/README.md for details
-cd supabase/docker && cp .env.example .env && sh utils/generate-keys.sh
-docker compose -f docker-compose.yml -f docker-compose.klinikapp.yml up -d
+# Data layer — the quick path is `npm run db:start`; this is the production-like
+# Compose stack. See supabase/README.md for details.
+sh supabase/scripts/fetch-docker.sh   # upstream stack at the ref in docker.version
+(cd supabase/docker && cp .env.example .env && sh utils/generate-keys.sh \
+  && docker compose -f docker-compose.yml -f ../docker-compose.klinikapp.yml up -d)
+sh supabase/scripts/apply-migrations.sh   # once the stack is healthy
 
 # Mobile
 cp apps/mobile/.env.example apps/mobile/.env   # Supabase URL + anon key
