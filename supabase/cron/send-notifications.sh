@@ -17,12 +17,10 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="${ENV_FILE:-$SCRIPT_DIR/../docker/.env}"
 
-if [[ -f "$ENV_FILE" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "$ENV_FILE"
-  set +a
-fi
+# shellcheck source=supabase/scripts/lib/env.sh
+source "$SCRIPT_DIR/../scripts/lib/env.sh"
+# Read, not sourced: docker/.env is Compose syntax, not shell.
+env_load "$ENV_FILE" SERVICE_ROLE_KEY SUPABASE_PUBLIC_URL FUNCTIONS_URL
 
 FUNCTIONS_URL="${FUNCTIONS_URL:-${SUPABASE_PUBLIC_URL:-http://localhost:8000}/functions/v1}"
 SERVICE_KEY="${SERVICE_ROLE_KEY:?SERVICE_ROLE_KEY tanımlı değil}"

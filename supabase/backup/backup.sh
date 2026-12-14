@@ -16,13 +16,11 @@ umask 077
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="${ENV_FILE:-$SCRIPT_DIR/../docker/.env}"
 
-# POSTGRES_PASSWORD, POSTGRES_DB and POSTGRES_PORT are read from docker/.env.
-if [[ -f "$ENV_FILE" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "$ENV_FILE"
-  set +a
-fi
+# shellcheck source=supabase/scripts/lib/env.sh
+source "$SCRIPT_DIR/../scripts/lib/env.sh"
+# Read, not sourced: docker/.env is Compose syntax, not shell.
+env_load "$ENV_FILE" POSTGRES_PASSWORD POSTGRES_DB \
+  DB_CONTAINER BACKUP_DB_USER BACKUP_DIR BACKUP_MIRROR_DIR BACKUP_RETENTION_DAYS
 
 DB_CONTAINER="${DB_CONTAINER:-supabase-db}"
 DB_NAME="${POSTGRES_DB:-postgres}"
