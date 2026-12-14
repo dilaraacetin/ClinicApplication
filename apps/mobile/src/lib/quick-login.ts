@@ -112,7 +112,14 @@ export async function verifyPin(pin: string): Promise<PinResult> {
     return { ok: false, remainingAttempts: 0 };
   }
 
-  const used = (attempts ? Number.parseInt(attempts, 10) : 0) + 1;
+  const previous = attempts ? Number.parseInt(attempts, 10) : 0;
+  if (previous >= MAX_ATTEMPTS) {
+    // The last try was counted but the app closed before the wipe.
+    await clearQuickLogin();
+    return { ok: false, remainingAttempts: 0 };
+  }
+
+  const used = previous + 1;
   await secureStorage.setItem(ATTEMPTS_KEY, String(used));
 
   if ((await hashPin(pin, salt)) === hash) {

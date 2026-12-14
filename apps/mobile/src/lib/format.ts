@@ -45,7 +45,7 @@ export function formatDateShort(value: Date | string): string {
   return format(toDate(value), 'd MMM', { locale });
 }
 
-/** `Pzt` */
+/** `Pt` — the two-letter form, sized for narrow day columns */
 export function formatWeekday(value: Date | string): string {
   return format(toDate(value), 'EEEEEE', { locale });
 }
