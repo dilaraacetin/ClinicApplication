@@ -14,7 +14,7 @@ functions, tests and operational scripts.
 | `docker/`                      | Self-hosted Supabase stack, fetched from upstream `supabase/supabase/docker` by `scripts/fetch-docker.sh`; not committed |
 | `docker.version`               | The upstream ref `docker/` is pinned to                                                                                  |
 | `docker-compose.klinikapp.yml` | **Our** security layer — session limits, password policy, sign-up disabled                                               |
-| `scripts/`                     | `fetch-docker.sh`: installs `docker/` at the pinned ref                                                                  |
+| `scripts/`                     | `fetch-docker.sh` installs `docker/` at the pinned ref; `apply-migrations.sh` applies `migrations/` to the Compose stack |
 | `migrations/`                  | Ordered SQL migration files (schema, RLS, triggers)                                                                      |
 | `seed/`                        | Development seed data (1 clinic, 6 users, 20 patients, 20 appointments)                                                  |
 | `functions/`                   | Edge functions: `invite-employee`, `send-notifications`, `send-reminders`, `set-employee-status`                         |
@@ -24,7 +24,11 @@ functions, tests and operational scripts.
 
 ## Development environment
 
-There are two options; both apply the same migrations.
+There are two options. Both build the schema from `migrations/`, but in
+different ways: the CLI applies the migrations and the seed on `db:reset`; the
+Compose stack applies nothing by itself, and its database gets the migrations
+from `scripts/apply-migrations.sh`. The seed is development data and only the
+CLI loads it.
 
 ### A) Supabase CLI (the quick path)
 
@@ -49,6 +53,7 @@ cp .env.example .env
 sh utils/generate-keys.sh        # POSTGRES_PASSWORD, JWT_SECRET, API keys
 sh utils/add-new-auth-keys.sh    # asymmetric (ES256) key pair
 docker compose -f docker-compose.yml -f ../docker-compose.klinikapp.yml up -d
+cd ../.. && sh supabase/scripts/apply-migrations.sh   # once the stack is healthy
 ```
 
 **Always include the `../docker-compose.klinikapp.yml` layer.** The upstream
@@ -56,7 +61,15 @@ docker compose -f docker-compose.yml -f ../docker-compose.klinikapp.yml up -d
 lifetime limit. This layer closes sign-up, imposes a 12-hour absolute and
 2-hour inactivity session limit, and enforces the strong password policy
 (KVKK technical measures). The local CLI stack reads the same policies from
-`config.toml` — when you change one, update the other.
+`config.toml` — when you change one, update the other. The layer also mounts
+our edge functions into the `functions` service; see `functions/README.md`.
+
+The database's init scripts run only when its data directory is first created,
+so they cannot carry our migrations. `apply-migrations.sh` applies the files in
+`migrations/` in name order, each in its own transaction, and records them in
+`supabase_migrations.schema_migrations` — the CLI's table, so
+`supabase migration list` agrees. Files already recorded are skipped, so it is
+safe to run after every update; `--dry-run` lists what is pending.
 
 `.env` is **never committed**. The default secrets in `.env.example` are demo
 values and must all be replaced before the first start.
@@ -73,12 +86,19 @@ Default addresses: API `http://localhost:8000`, Studio `http://localhost:8000`
    copied over.
 3. **Always** start the stack, from `supabase/docker`, with the security layer:
    `docker compose -f docker-compose.yml -f ../docker-compose.klinikapp.yml up -d`.
-4. Point `SUPABASE_PUBLIC_URL` and `API_EXTERNAL_URL` at the clinic's domain and
+4. Apply the migrations: `sh supabase/scripts/apply-migrations.sh --dry-run`,
+   then without `--dry-run`. Take a backup first on a database that holds data.
+5. Point `SUPABASE_PUBLIC_URL` and `API_EXTERNAL_URL` at the clinic's domain and
    put a TLS-terminating reverse proxy in front of it (the
    `docker-compose.caddy.yml` or `docker-compose.nginx.yml` layer).
    **All traffic flows over TLS.**
-5. Do not expose the database port (5432); only 443.
-6. Wire `backup/backup.sh` into a daily cron job.
+6. Do not expose the database port (5432); only 443.
+7. Wire `backup/backup.sh` into a daily cron job.
+
+To deploy a new version: `git pull`, run `backup/backup.sh`, run
+`scripts/apply-migrations.sh`, then restart the functions container
+(`docker compose … restart functions`, with the same `-f` files) so it loads the
+new function code.
 
 ### Checking an existing server
 

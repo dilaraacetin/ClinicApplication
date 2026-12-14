@@ -1,6 +1,7 @@
 # Supabase CLI — local development stack (`supabase start`).
-# Production runs the compose stack under `docker/` on a VPS located in Türkiye;
-# the schema comes from the same migrations in both environments.
+# Production runs the Compose stack under `docker/` on a VPS located in Türkiye.
+# Both build the schema from migrations/, but only the CLI applies them by
+# itself; the Compose stack gets them from scripts/apply-migrations.sh.
 
 project_id = "klinikapp"
 

@@ -22,6 +22,23 @@ covers `supabase/functions/**/*.ts`, and `deno fmt` disagrees with it on several
 files. There is deliberately no `fmt` block in `deno.json` and no `deno fmt`
 step in CI.
 
+## On the Compose stack
+
+`../docker-compose.klinikapp.yml` mounts each function directory and `_shared`
+into the `functions` service, read-only, next to upstream's `main` router. The
+router serves `/functions/v1/<name>` from `/home/deno/functions/<name>`, so a
+**new function needs its own mount line** in that file. Imports use full
+`jsr:` specifiers because the router uses upstream's import map, not our
+`deno.json`. After deploying new code, restart the `functions` container.
+
+**Known limitation: `/functions/v1/_shared` answers 500, not 404.** The router
+tries to boot any name it is given and reports a failed boot as 500, so
+`_shared` gets exactly the answer a misspelled name does ("could not find an
+appropriate entrypoint"). Nothing in `_shared` runs, since it has no entrypoint.
+A 404 would need a router of our own: a fork of upstream's, which would drift
+from its JWT handling, or a wrapper that depends on how upstream's router calls
+`Deno.serve`. Neither is worth it for this.
+
 ## send-reminders
 
 The clinic's outgoing SMS.

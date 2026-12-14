@@ -43,8 +43,19 @@ services:
   #
   # The `KLINIK_` prefix avoids upstream's SMS_PROVIDER, which configures
   # GoTrue's phone-OTP provider.
+  #
+  # Our functions are mounted one by one inside upstream's ./volumes/functions,
+  # so its `main` router and deno.jsonc stay where edge-runtime expects them.
+  # Mounting ../functions over the whole directory would hide both. A new
+  # function needs a line here too. Paths are relative to supabase/docker.
   # ---------------------------------------------------------------------------
   functions:
+    volumes:
+      - ../functions/_shared:/home/deno/functions/_shared:ro,z
+      - ../functions/invite-employee:/home/deno/functions/invite-employee:ro,z
+      - ../functions/send-notifications:/home/deno/functions/send-notifications:ro,z
+      - ../functions/send-reminders:/home/deno/functions/send-reminders:ro,z
+      - ../functions/set-employee-status:/home/deno/functions/set-employee-status:ro,z
     environment:
       # netgsm | iletimerkezi | unset (dry-run). Unset sends nothing and logs
       # every reminder as `skipped`, which is the safe default.
