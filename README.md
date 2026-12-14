@@ -7,10 +7,6 @@ receptionist — there is no patient-facing side.
 > **All patient data is stored in Türkiye.** No data is sent to any service
 > hosted abroad (Firebase, Supabase Cloud, foreign SMS providers).
 
-The detailed specification lives in `docs/` and is intentionally **not part of
-this repository** — it is kept locally and in Turkish. Source comments refer to
-it by section, e.g. `docs/00-PROJE-GENEL.md § 7.4`.
-
 ## Layout
 
 ```
