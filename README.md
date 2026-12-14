@@ -1,120 +1,96 @@
+<div align="center">
+
+<img src="apps/mobile/assets/images/icon.png" width="96" alt="KlinikApp icon" />
+
 # KlinikApp
 
-In-clinic patient management app for a physiotherapy and reformer pilates
-clinic. Its users are the clinic owner/admin, physiotherapists and the
-receptionist — there is no patient-facing side.
+**Patient management for physiotherapy & reformer pilates clinics.**
+Appointments, session notes, packages, payments and team hours — in one app.
 
-> **All patient data is stored in Türkiye.** No data is sent to any service
-> hosted abroad (Firebase, Supabase Cloud, foreign SMS providers).
+![Expo](https://img.shields.io/badge/Expo-58-000?logo=expo)
+![React Native](https://img.shields.io/badge/React_Native-TypeScript-2A9D8F?logo=react)
+![Supabase](https://img.shields.io/badge/Supabase-self--hosted-3ECF8E?logo=supabase)
+![KVKK](https://img.shields.io/badge/data-stored_in_Türkiye-E76F51)
 
-## Layout
+<br/>
 
-```
-apps/mobile/     React Native + Expo (TypeScript, expo-router)
-supabase/        Self-hosted Supabase: docker, migrations, seed, tests, functions, backup
-```
+<img src="screenshots/dashboard.png" width="240" alt="Dashboard" />
+&nbsp;&nbsp;
+<img src="screenshots/patient-detail.png" width="240" alt="Patient detail" />
+&nbsp;&nbsp;
+<img src="screenshots/timeline.png" width="240" alt="Progress timeline" />
 
-This is an npm workspaces monorepo; dependencies are installed from the root.
+</div>
 
-## Getting started
+## Why KlinikApp
+
+- **One screen for the whole day** — live room status, today's sessions and who is working right now.
+- **Room-aware calendar** — every session has a floor and room (`K2·S3`); double bookings are blocked.
+- **Packages that count themselves** — saving a session note uses up one session from the patient's package.
+- **Signed clinical notes** — SOAP notes carry the author's signature and can only be amended, never deleted.
+- **Private by design** — role-based access is enforced in the database, every access is logged, and all data stays in Türkiye.
+
+## How to use it
+
+### 1. Sign in
+
+Each staff member signs in with their own account. After the first sign-in, a
+short PIN unlocks the app.
+
+| Role         | Sees                                                   |
+| ------------ | ------------------------------------------------------ |
+| Admin        | Everything, including team hours, reports and settings |
+| Therapist    | Their own schedule and patients                        |
+| Receptionist | Appointments, patient list and payments                |
+
+### 2. Book an appointment
+
+Tap **Yeni randevu**, pick the patient, therapist, room and time. The calendar
+updates live on every device.
+
+### 3. Write the session note
+
+After the session, open the appointment and fill in the SOAP form. Saving it
+signs the note and deducts one session from the patient's package.
+
+<p align="center">
+  <img src="screenshots/session-note.png" width="240" alt="SOAP session note" />
+</p>
+
+Track progress over time on the patient's timeline and export it as a PDF report.
+
+### 4. Take payments
+
+Sell a package and record full or partial payments. Patients with debt or a
+package about to run out are flagged in the patient list.
+
+### 5. Manage the team (admin)
+
+See each therapist's planned vs. actual hours, approve overtime, and follow
+revenue in the reports.
+
+<p align="center">
+  <img src="screenshots/team.png" width="240" alt="Team & hours" />
+  &nbsp;&nbsp;
+  <img src="screenshots/reports.png" width="240" alt="Reports" />
+</p>
+
+Patients also get SMS reminders before their appointments — date and time
+only, never any health information.
+
+## Quick start
 
 ```bash
 npm install
-
-# Data layer — see supabase/README.md for details
-cd supabase/docker && cp .env.example .env && sh utils/generate-keys.sh
-docker compose -f docker-compose.yml -f docker-compose.klinikapp.yml up -d
-
-# Mobile
-cp apps/mobile/.env.example apps/mobile/.env   # Supabase URL + anon key
-npm run mobile                                 # expo start
+npm run db:start                              # local Supabase
+cp apps/mobile/.env.example apps/mobile/.env  # paste the URL + anon key
+npm run mobile                                # open in Expo Go or a simulator
 ```
 
-The design tokens and core components can be viewed together on the
-`/dev/design-system` route.
+Try it with the demo admin account `yonetici@klinik.test` / `Klinik2026!`.
 
-## Language convention
+Setup, builds and deployment are covered in [DEVELOPMENT.md](DEVELOPMENT.md).
 
-Code, comments, commit messages and these README files are written in English.
-The user interface stays in Turkish, because the clinic staff using the app are
-Turkish speakers — so screen titles, labels, badges and user-facing error
-messages are deliberately left untranslated. Seed data (patient names,
-diagnoses) is fictional Turkish content for the same reason.
+## Built with
 
-## Commands
-
-| Command             | What it does                                        |
-| ------------------- | --------------------------------------------------- |
-| `npm run mobile`    | Starts the Expo development server                  |
-| `npm run lint`      | ESLint                                              |
-| `npm run typecheck` | TypeScript type checking                            |
-| `npm test`          | Jest unit tests for the mobile app                  |
-| `npm run format`    | Prettier check (`format:write` rewrites files)      |
-| `npm run db:start`  | Brings up the local Supabase stack                  |
-| `npm run db:reset`  | Reapplies migrations + seed from scratch            |
-| `npm run db:test`   | Runs the pgTAP RLS and business-rule tests          |
-| `npm run db:types`  | Regenerates `apps/mobile/src/lib/database.types.ts` |
-
-CI (GitHub Actions) runs the format check, lint, typecheck, the mobile unit
-tests, `shellcheck` and the database tests on every push and pull request.
-
-## Local sign-in
-
-The seeded development accounts all use the password `Klinik2026!` — see
-`supabase/seed/README.md` for the full list. Copy the API URL and anon key
-printed by `npm run db:start` into `apps/mobile/.env`.
-
-## Builds and distribution
-
-```bash
-npm install -g eas-cli && eas login
-
-eas build --profile pilot      --platform all   # clinic pilot, APK + ad-hoc iOS
-eas build --profile production --platform all   # store builds
-eas submit --profile production --platform ios     # TestFlight
-eas submit --profile production --platform android # Play internal testing
-```
-
-`apps/mobile/eas.json` holds the profiles. `appVersionSource: remote` means EAS
-owns the build numbers, so `autoIncrement` on the production profile is enough
-— no version bumps by hand.
-
-### Where the anon key lives
-
-Not in `eas.json`. That file is committed, and a key written into it is a key
-in the repository — true even though the anon key is published in the bundle
-anyway and is powerless without RLS behind it. Only the Supabase URL is kept
-there, because knowing which backend a build points at is worth seeing in a
-review.
-
-The key comes from EAS instead, once per profile:
-
-```bash
-eas env:create --environment preview    --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value "<pilot anon key>"
-eas env:create --environment production --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value "<production anon key>"
-```
-
-(`eas secret:create` is the older command and still works.)
-
-**`EXPO_PUBLIC_` is not a naming convention.** Expo inlines every variable with
-that prefix into the bundle, which ships to every device. A service role key, an
-SMS provider password or an APNs signing key given that prefix would be
-published with the next build. Server-side secrets stay in
-`supabase/docker/.env`, which the edge functions read and the app never sees.
-
-### Before the first pilot build
-
-`eas init` has not been run: `app.json` carries no `extra.eas.projectId`, and
-without it neither `eas build` nor push notifications work. Registration fails
-quietly by design, so the notification centre keeps working and only the push
-is missing. The URLs in `eas.json` are still `*.klinik.example` placeholders.
-
-## Status
-
-| Phase   | Scope                                                                              | Status |
-| ------- | ---------------------------------------------------------------------------------- | ------ |
-| Phase 0 | Monorepo, Supabase docker setup, Expo skeleton, design tokens, core components, CI | ✅     |
-| Phase 1 | Schema, migrations, RLS, seed data, audit log, pgTAP tests                         | ✅     |
-| Phase 2 | Mobile core — auth, dashboard, calendar, patients, session notes                   | ✅     |
-| Phase 3 | Team & overtime, work schedules, settings                                          | ✅     |
-| Phase 4 | SMS reminders, realtime, empty/error states, EAS distribution                      | ✅     |
+React Native · Expo Router · TypeScript · TanStack Query · Supabase (PostgreSQL, Auth, Realtime, Edge Functions)
