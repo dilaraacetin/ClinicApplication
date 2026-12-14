@@ -29,16 +29,10 @@ case "${1:-}" in
   *) echo "usage: $0 [--dry-run]" >&2; exit 2 ;;
 esac
 
-# Reads one key from docker/.env without sourcing it: upstream's file is
-# Compose syntax, not shell (STUDIO_DEFAULT_ORGANIZATION=Default Organization).
-env_value() {
-  [[ -f "$ENV_FILE" ]] || return 0
-  sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 \
-    | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
-}
-
-POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(env_value POSTGRES_PASSWORD)}"
-POSTGRES_DB="${POSTGRES_DB:-$(env_value POSTGRES_DB)}"
+# shellcheck source=supabase/scripts/lib/env.sh
+source "$SCRIPT_DIR/lib/env.sh"
+# Read, not sourced: docker/.env is Compose syntax, not shell.
+env_load "$ENV_FILE" POSTGRES_PASSWORD POSTGRES_DB DB_CONTAINER
 
 DB_CONTAINER="${DB_CONTAINER:-supabase-db}"
 DB_NAME="${POSTGRES_DB:-postgres}"
