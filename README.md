@@ -48,14 +48,15 @@ diagnoses) is fictional Turkish content for the same reason.
 | `npm run mobile`    | Starts the Expo development server                  |
 | `npm run lint`      | ESLint                                              |
 | `npm run typecheck` | TypeScript type checking                            |
+| `npm test`          | Jest unit tests for the mobile app                  |
 | `npm run format`    | Prettier check (`format:write` rewrites files)      |
 | `npm run db:start`  | Brings up the local Supabase stack                  |
 | `npm run db:reset`  | Reapplies migrations + seed from scratch            |
 | `npm run db:test`   | Runs the pgTAP RLS and business-rule tests          |
 | `npm run db:types`  | Regenerates `apps/mobile/src/lib/database.types.ts` |
 
-CI (GitHub Actions) runs the format check, lint, typecheck, `shellcheck` and
-the database tests on every push and pull request.
+CI (GitHub Actions) runs the format check, lint, typecheck, the mobile unit
+tests, `shellcheck` and the database tests on every push and pull request.
 
 ## Local sign-in
 
