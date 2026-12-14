@@ -1,11 +1,12 @@
 # KlinikApp security layer — applied on top of the upstream docker-compose.yml.
 #
-# Not part of upstream, so docker/update.sh does not overwrite it. Enforces the
-# KVKK technical measures in production; ../config.toml holds the same policies
-# for the local CLI stack, and the two must stay in sync.
+# Not part of upstream: it lives outside docker/, which scripts/fetch-docker.sh
+# fills from upstream. Enforces the KVKK technical measures in production;
+# config.toml holds the same policies for the local CLI stack, and the two must
+# stay in sync.
 #
-# Usage:
-#   docker compose -f docker-compose.yml -f docker-compose.klinikapp.yml up -d
+# Usage, from supabase/docker:
+#   docker compose -f docker-compose.yml -f ../docker-compose.klinikapp.yml up -d
 #
 # Values can be overridden through .env; the defaults below apply otherwise.
 
@@ -16,7 +17,7 @@ services:
       # Upstream .env.example ships with DISABLE_SIGNUP=false. Only an admin
       # creates accounts, so this is pinned and deliberately not overridable
       # from .env.
-      GOTRUE_DISABLE_SIGNUP: "true"
+      GOTRUE_DISABLE_SIGNUP: 'true'
 
       # --- Session lifetime limits ---
       # Refresh token rotation can extend a session indefinitely, so jwt_expiry
@@ -32,7 +33,7 @@ services:
       # Mirrors minimum_password_length = 10 and
       # password_requirements = "lower_upper_letters_digits" from config.toml.
       GOTRUE_PASSWORD_MIN_LENGTH: ${GOTRUE_PASSWORD_MIN_LENGTH:-10}
-      GOTRUE_PASSWORD_REQUIRED_CHARACTERS: "abcdefghijklmnopqrstuvwxyz:ABCDEFGHIJKLMNOPQRSTUVWXYZ:0123456789"
+      GOTRUE_PASSWORD_REQUIRED_CHARACTERS: 'abcdefghijklmnopqrstuvwxyz:ABCDEFGHIJKLMNOPQRSTUVWXYZ:0123456789'
 
   # ---------------------------------------------------------------------------
   # Edge functions

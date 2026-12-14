@@ -9,16 +9,18 @@ functions, tests and operational scripts.
 
 ## Directories
 
-| Directory                             | Contents                                                                                         |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `docker/`                             | Self-hosted Supabase stack (a copy of upstream `supabase/supabase/docker`)                       |
-| `docker/docker-compose.klinikapp.yml` | **Our** security layer — session limits, password policy, sign-up disabled                       |
-| `migrations/`                         | Ordered SQL migration files (schema, RLS, triggers)                                              |
-| `seed/`                               | Development seed data (1 clinic, 6 users, 20 patients, 20 appointments)                          |
-| `functions/`                          | Edge functions: `invite-employee`, `send-notifications`, `send-reminders`, `set-employee-status` |
-| `tests/`                              | pgTAP tests: RLS and business rules                                                              |
-| `cron/`                               | Scheduled jobs: nightly SMS reminders                                                            |
-| `backup/`                             | `pg_dump`-based daily backup script                                                              |
+| Directory                      | Contents                                                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `docker/`                      | Self-hosted Supabase stack, fetched from upstream `supabase/supabase/docker` by `scripts/fetch-docker.sh`; not committed |
+| `docker.version`               | The upstream ref `docker/` is pinned to                                                                                  |
+| `docker-compose.klinikapp.yml` | **Our** security layer — session limits, password policy, sign-up disabled                                               |
+| `scripts/`                     | `fetch-docker.sh`: installs `docker/` at the pinned ref                                                                  |
+| `migrations/`                  | Ordered SQL migration files (schema, RLS, triggers)                                                                      |
+| `seed/`                        | Development seed data (1 clinic, 6 users, 20 patients, 20 appointments)                                                  |
+| `functions/`                   | Edge functions: `invite-employee`, `send-notifications`, `send-reminders`, `set-employee-status`                         |
+| `tests/`                       | pgTAP tests: RLS and business rules                                                                                      |
+| `cron/`                        | Scheduled jobs: nightly SMS reminders                                                                                    |
+| `backup/`                      | `pg_dump`-based daily backup script                                                                                      |
 
 ## Development environment
 
@@ -41,14 +43,15 @@ Copy the `API URL` and `anon key` from the `supabase start` output into
 ### B) Docker Compose (identical to the production stack)
 
 ```bash
+sh supabase/scripts/fetch-docker.sh   # upstream stack at the ref in docker.version
 cd supabase/docker
 cp .env.example .env
 sh utils/generate-keys.sh        # POSTGRES_PASSWORD, JWT_SECRET, API keys
 sh utils/add-new-auth-keys.sh    # asymmetric (ES256) key pair
-docker compose -f docker-compose.yml -f docker-compose.klinikapp.yml up -d
+docker compose -f docker-compose.yml -f ../docker-compose.klinikapp.yml up -d
 ```
 
-**Always include the `docker-compose.klinikapp.yml` layer.** The upstream
+**Always include the `../docker-compose.klinikapp.yml` layer.** The upstream
 `.env.example` ships with open sign-up (`DISABLE_SIGNUP=false`) and no session
 lifetime limit. This layer closes sign-up, imposes a 12-hour absolute and
 2-hour inactivity session limit, and enforces the strong password policy
@@ -65,10 +68,11 @@ Default addresses: API `http://localhost:8000`, Studio `http://localhost:8000`
 ## Production setup (VPS located in Türkiye)
 
 1. A VPS in Türkiye with Docker Engine.
-2. Copy this directory to the server and generate `.env` **on the server**; the
-   local `.env` is not copied over.
-3. **Always** start the stack with the security layer:
-   `docker compose -f docker-compose.yml -f docker-compose.klinikapp.yml up -d`.
+2. Clone the repository on the server and run `sh supabase/scripts/fetch-docker.sh`.
+   Generate `supabase/docker/.env` **on the server**; the local `.env` is not
+   copied over.
+3. **Always** start the stack, from `supabase/docker`, with the security layer:
+   `docker compose -f docker-compose.yml -f ../docker-compose.klinikapp.yml up -d`.
 4. Point `SUPABASE_PUBLIC_URL` and `API_EXTERNAL_URL` at the clinic's domain and
    put a TLS-terminating reverse proxy in front of it (the
    `docker-compose.caddy.yml` or `docker-compose.nginx.yml` layer).
@@ -124,10 +128,14 @@ That file is never edited by hand; CI fails if it drifts from the schema.
 
 ## Upgrading
 
-The contents of `docker/` are copied from upstream. When upgrading, consult
-`docker/update.sh` and `docker/CHANGELOG.md`. Our own files (`migrations/`,
-`seed/`, `functions/`, `tests/`, `backup/`) live outside that directory, so an
-upstream update does not touch them. The one exception is
-`docker/docker-compose.klinikapp.yml`: it has no upstream counterpart so an
-upgrade will not overwrite it, but do verify afterwards that the GoTrue
-variables it sets are still recognised.
+`docker/` is upstream's, installed at the ref in `docker.version`; everything
+of ours, the overlay included, lives outside it. To upgrade:
+
+1. Set `docker.version` to the new upstream tag or commit SHA.
+2. Run `sh supabase/scripts/fetch-docker.sh` again. It never touches `.env`,
+   `volumes/db/data`, `volumes/storage` or `volumes/snippets`, and it does not
+   delete files that upstream has dropped.
+3. Read upstream's `docker/CHANGELOG.md` for the versions in between, and carry
+   any new `.env.example` variables over to `.env`.
+4. Check that the GoTrue variables `docker-compose.klinikapp.yml` sets are still
+   recognised, then restart the stack with both files.
