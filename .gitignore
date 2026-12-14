@@ -18,9 +18,11 @@ apps/mobile/android/
 .env
 .env.*
 !.env.example
-# The .gitignore inside supabase/docker/ already excludes the data directories
-# (volumes/db/data, volumes/storage); configuration files are committed.
 supabase/backup/dumps/
+
+# Upstream's self-hosted stack, installed by supabase/scripts/fetch-docker.sh
+# at the ref in supabase/docker.version. Its .env and volumes stay local too.
+supabase/docker/
 
 # Supabase CLI working directories
 supabase/.branches/
