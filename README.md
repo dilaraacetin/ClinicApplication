@@ -48,6 +48,10 @@ short PIN unlocks the app.
 Tap **Yeni randevu**, pick the patient, therapist, room and time. The calendar
 updates live on every device.
 
+<p align="center">
+  <img src="screenshots/calendar.png" width="240" alt="Calendar by room" />
+</p>
+
 ### 3. Write the session note
 
 After the session, open the appointment and fill in the SOAP form. Saving it
